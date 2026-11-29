@@ -5,27 +5,27 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+# Schemas
 from app.schemas.feedback import FeedbackAnalysis, FeedbackRequest
+
 from app.schemas.theme_extraction import (
     ThemeExtractionRequest,
     ThemeExtractionResult,
 )
+
 from app.schemas.pain_point import (
     PainPointExtractionRequest,
     PainPointExtractionResult,
 )
+
 from app.schemas.feature_clustering import (
     FeatureClusteringRequest,
     FeatureClusteringResult,
 )
+
 from app.schemas.trend_analysis import (
     TrendAnalysisRequest,
     TrendAnalysisResult,
-)
-
-from app.schemas.prd import (
-    PRDGenerationRequest,
-    PRDGenerationResult,
 )
 
 from app.schemas.prd import (
@@ -43,16 +43,16 @@ from app.schemas.feature_prioritization import (
     FeaturePrioritizationResult,
 )
 
+from app.schemas.milestone_strategy import (
+    StrategyGenerationRequest,
+)
+
 from app.schemas.chat import (
     ChatRequest,
     ChatResponse,
 )
 
-from app.services.chat_orchestrator import (
-    ChatOrchestrationError,
-    process_chat,
-)
-
+# Existing AI services
 from app.services import (
     feedback_analyzer,
     theme_extraction_agent,
@@ -63,6 +63,17 @@ from app.services import (
     user_story_agent,
     feature_prioritization_agent,
 )
+
+from app.services.milestone_strategy_agent import (
+    generate_roadmap_recommendations,
+    generate_executive_summary,
+)
+
+from app.services.chat_orchestrator import (
+    ChatOrchestrationError,
+    process_chat,
+)
+
 from app.services.orchestrator import (
     OrchestrationError,
     run_all_analyses,
@@ -77,6 +88,7 @@ from app.services.batch_orchestrator import (
 )
 
 logger = logging.getLogger(__name__)
+
 
 
 # =========================================================
@@ -384,6 +396,81 @@ def prioritize_product_features(
         raise HTTPException(
             status_code=500,
             detail="An unexpected error occurred during feature prioritization.",
+        ) from None
+
+# =========================================================
+# MILESTONE 4: ROADMAP AND STRATEGY GENERATION
+# =========================================================
+
+@app.post("/roadmap/recommendations")
+def recommend_roadmap(
+    request: StrategyGenerationRequest,
+) -> dict:
+    """
+    Generate AI-powered roadmap and milestone recommendations.
+    """
+
+    try:
+        result = generate_roadmap_recommendations(
+            request.context
+        )
+
+        return {
+            "success": True,
+            "data": result,
+            "message": "Roadmap recommendations generated successfully.",
+        }
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
+        ) from None
+
+    except Exception:
+        logger.exception(
+            "Roadmap recommendation generation failed."
+        )
+
+        raise HTTPException(
+            status_code=503,
+            detail="Roadmap recommendation service is temporarily unavailable.",
+        ) from None
+
+
+@app.post("/strategy/executive-summary")
+def create_executive_summary(
+    request: StrategyGenerationRequest,
+) -> dict:
+    """
+    Generate an AI-powered executive summary and product strategy report.
+    """
+
+    try:
+        result = generate_executive_summary(
+            request.context
+        )
+
+        return {
+            "success": True,
+            "data": result,
+            "message": "Executive summary generated successfully.",
+        }
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
+        ) from None
+
+    except Exception:
+        logger.exception(
+            "Executive summary generation failed."
+        )
+
+        raise HTTPException(
+            status_code=503,
+            detail="Executive summary service is temporarily unavailable.",
         ) from None
 
 # =========================================================
