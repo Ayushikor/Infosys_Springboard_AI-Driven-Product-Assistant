@@ -52,6 +52,12 @@ from app.schemas.chat import (
     ChatResponse,
 )
 
+from app.schemas.complete_analysis import (
+    CompleteAnalysisRequest,
+    CompleteAnalysisResult,
+)
+
+
 # Existing AI services
 from app.services import (
     feedback_analyzer,
@@ -86,6 +92,11 @@ from app.services.batch_orchestrator import (
     run_batched_analyses,
     aggregate_batch_responses,
 )
+
+from app.services.complete_analysis_orchestrator import (
+    run_complete_analysis,
+)
+
 
 logger = logging.getLogger(__name__)
 
@@ -655,3 +666,57 @@ def aggregate_streamed_batches(
             status_code=500,
             detail="Could not merge the analysis batches.",
         ) from None
+
+# =========================================================
+# COMPLETE PRODUCT ANALYSIS WORKFLOW
+# =========================================================
+
+@app.post(
+    "/analysis/complete",
+    response_model=CompleteAnalysisResult,
+)
+def complete_product_analysis(
+    request: CompleteAnalysisRequest,
+) -> CompleteAnalysisResult:
+    """
+    Execute the complete AI Product Manager Copilot workflow.
+
+    Workflow:
+    1. Feedback analysis through four CrewAI agents.
+    2. Feature candidate generation.
+    3. Feature prioritization.
+    4. Roadmap recommendation generation.
+    5. Executive summary generation.
+
+    Supports large feedback datasets through batch processing.
+    """
+
+    try:
+        logger.info(
+            "Starting complete product analysis for: %s",
+            request.product_name,
+        )
+
+        result = run_complete_analysis(request)
+
+        logger.info(
+            "Complete product analysis finished with status: %s",
+            result.status,
+        )
+
+        return result
+
+    except Exception:
+
+        logger.exception(
+            "Unexpected error during complete product analysis."
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "An unexpected error occurred during "
+                "complete product analysis."
+            ),
+        ) from None
+
