@@ -147,6 +147,32 @@ const normalizeDatasets = (responseData) => {
     });
 };
 
+
+// ---------------------------------------------------------
+// NORMALIZE SAVED ANALYSIS RECORDS
+// ---------------------------------------------------------
+
+const normalizeAnalysisRecord = (record) => {
+  if (!record || typeof record !== "object") return null;
+
+  // APIs may return the analysis directly or wrap it in data/result.
+  const candidates = [record, record.data, record.result, record.analysis_result, record.complete_analysis];
+  const selected = candidates.find((candidate) =>
+    candidate && typeof candidate === "object" &&
+    (candidate.executive_summary || candidate.prioritization || candidate.roadmap || candidate.results)
+  ) || record;
+
+  return {
+    ...record,
+    ...selected,
+    results: selected.results || record.results || selected.analysis?.results || {},
+    executive_summary: selected.executive_summary || record.executive_summary || selected.analysis?.executive_summary || {},
+    prioritization: selected.prioritization || record.prioritization || selected.analysis?.prioritization || null,
+    roadmap: selected.roadmap || record.roadmap || selected.analysis?.roadmap || null,
+    pipeline_type: selected.pipeline_type || record.pipeline_type || (selected.executive_summary || selected.roadmap || selected.prioritization ? "complete_product_analysis" : record.pipeline_type),
+  };
+};
+
 // APPLICATION DATA PROVIDER
 
 // ---------------------------------------------------------
@@ -724,7 +750,7 @@ export function AppDataProvider({ children }) {
           error: historyResponse.success
             ? null
             : "Analysis was saved, but history could not be refreshed.",
-          latest: response.data,
+          latest: normalizeAnalysisRecord(response.data),
           runs: historyResponse.success
             ? historyResponse.data?.items || []
             : previous.runs,
@@ -847,7 +873,7 @@ export function AppDataProvider({ children }) {
           error: historyResponse.success
             ? null
             : "Analysis was saved, but history could not be refreshed.",
-          latest: response.data,
+          latest: normalizeAnalysisRecord(response.data),
           runs: historyResponse.success
             ? historyResponse.data?.items || []
             : previous.runs,

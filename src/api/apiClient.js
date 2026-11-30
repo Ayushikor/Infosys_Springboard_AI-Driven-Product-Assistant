@@ -1,11 +1,12 @@
+
 import axios from "axios";
 
 import { apiConfig } from "./apiConfig";
 import { mockApi } from "./mockApi";
 
-// ---------------------------------------------------------
+// =========================================================
 // AXIOS CLIENT
-// ---------------------------------------------------------
+// =========================================================
 
 const http = axios.create({
   baseURL: apiConfig.baseUrl,
@@ -13,9 +14,9 @@ const http = axios.create({
   withCredentials: true,
 });
 
-// ---------------------------------------------------------
+// =========================================================
 // REQUEST HANDLER
-// ---------------------------------------------------------
+// =========================================================
 
 const realRequest = async (
   method,
@@ -35,6 +36,7 @@ const realRequest = async (
   } catch (err) {
     const message = err.response
       ? err.response.data?.message ||
+        err.response.data?.detail ||
         `Server responded with ${err.response.status}`
       : `Cannot reach backend at ${apiConfig.baseUrl}. Is the server running?`;
 
@@ -42,18 +44,20 @@ const realRequest = async (
       success: false,
       data: null,
       message,
+      error: err.response?.data || err.message,
+      status: err.response?.status || null,
     };
   }
 };
 
-// ---------------------------------------------------------
+// =========================================================
 // REAL API
-// ---------------------------------------------------------
+// =========================================================
 
 const realApi = {
-  // -------------------------------------------------------
+  // =======================================================
   // AUTHENTICATION
-  // -------------------------------------------------------
+  // =======================================================
 
   auth: {
     login: (email, password) =>
@@ -72,9 +76,9 @@ const realApi = {
       realRequest("get", "/auth/me"),
   },
 
-  // -------------------------------------------------------
+  // =======================================================
   // ADMIN
-  // -------------------------------------------------------
+  // =======================================================
 
   admin: {
     getUsers: () =>
@@ -98,18 +102,18 @@ const realApi = {
       realRequest("get", "/admin/audit-logs"),
   },
 
-  // -------------------------------------------------------
+  // =======================================================
   // APPLICATION STATE
-  // -------------------------------------------------------
+  // =======================================================
 
   loadState: () =>
     realRequest("get", "/state", undefined, {
       timeout: 30000,
     }),
 
-  // -------------------------------------------------------
+  // =======================================================
   // FEEDBACK
-  // -------------------------------------------------------
+  // =======================================================
 
   feedback: {
     getAll: () =>
@@ -144,9 +148,9 @@ const realApi = {
       }),
   },
 
-  // -------------------------------------------------------
+  // =======================================================
   // WORKSPACES
-  // -------------------------------------------------------
+  // =======================================================
 
   workspaces: {
     getAll: () =>
@@ -169,9 +173,9 @@ const realApi = {
       ),
   },
 
-  // -------------------------------------------------------
+  // =======================================================
   // THEMES
-  // -------------------------------------------------------
+  // =======================================================
 
   themes: {
     getAll: () =>
@@ -185,9 +189,9 @@ const realApi = {
       ),
   },
 
-  // -------------------------------------------------------
+  // =======================================================
   // FEATURE PRIORITIZATION
-  // -------------------------------------------------------
+  // =======================================================
 
   prioritization: {
     getAll: () =>
@@ -210,9 +214,9 @@ const realApi = {
       ),
   },
 
-  // -------------------------------------------------------
-  // PRDS
-  // -------------------------------------------------------
+  // =======================================================
+  // PRDs
+  // =======================================================
 
   prds: {
     getAll: () =>
@@ -228,6 +232,30 @@ const realApi = {
         data
       ),
 
+    /**
+     * Generate a roadmap from an approved PRD.
+     *
+     * Backend endpoint:
+     * POST /prds/{prd_id}/generate-roadmap
+     *
+     * This endpoint should:
+     * 1. Validate that the PRD exists.
+     * 2. Validate that the PRD is approved.
+     * 3. Invoke the AI roadmap generation service.
+     * 4. Persist generated milestones.
+     * 5. Link milestones to the PRD.
+     * 6. Prevent duplicate generation.
+     */
+    generateRoadmap: (id) =>
+      realRequest(
+        "post",
+        `/prds/${encodeURIComponent(id)}/generate-roadmap`,
+        {},
+        {
+          timeout: 180000,
+        }
+      ),
+
     remove: (id) =>
       realRequest(
         "delete",
@@ -235,9 +263,9 @@ const realApi = {
       ),
   },
 
-  // -------------------------------------------------------
+  // =======================================================
   // ROADMAP
-  // -------------------------------------------------------
+  // =======================================================
 
   roadmap: {
     getAll: () =>
@@ -258,26 +286,47 @@ const realApi = {
         "delete",
         `/roadmap/${encodeURIComponent(id)}`
       ),
+
+    /**
+     * Request AI roadmap recommendations.
+     *
+     * Existing AI recommendation endpoint:
+     * POST /roadmap/recommendations
+     */
+    getRecommendations: (payload = {}) =>
+      realRequest(
+        "post",
+        "/roadmap/recommendations",
+        payload,
+        {
+          timeout: 180000,
+        }
+      ),
   },
 
-  // -------------------------------------------------------
+  // =======================================================
   // DASHBOARD
-  // -------------------------------------------------------
+  // =======================================================
 
   dashboard: {
     getActivity: () =>
       realRequest("get", "/activity"),
   },
 
-  // -------------------------------------------------------
+  // =======================================================
   // NOTIFICATIONS
-  // -------------------------------------------------------
+  // =======================================================
 
   notifications: {
     getAll: (limit = 50) =>
-      realRequest("get", "/notifications", undefined, {
-        params: { limit },
-      }),
+      realRequest(
+        "get",
+        "/notifications",
+        undefined,
+        {
+          params: { limit },
+        }
+      ),
 
     getUnreadCount: () =>
       realRequest("get", "/notifications/unread-count"),
@@ -285,28 +334,38 @@ const realApi = {
     markAsRead: (notificationId) =>
       realRequest(
         "patch",
-        `/notifications/${encodeURIComponent(notificationId)}/read`
+        `/notifications/${encodeURIComponent(
+          notificationId
+        )}/read`
       ),
 
     markAllAsRead: () =>
-      realRequest("patch", "/notifications/read-all"),
+      realRequest(
+        "patch",
+        "/notifications/read-all"
+      ),
 
     remove: (notificationId) =>
       realRequest(
         "delete",
-        `/notifications/${encodeURIComponent(notificationId)}`
+        `/notifications/${encodeURIComponent(
+          notificationId
+        )}`
       ),
 
     clearAll: () =>
       realRequest("delete", "/notifications"),
 
     createTest: () =>
-      realRequest("post", "/notifications/test"),
+      realRequest(
+        "post",
+        "/notifications/test"
+      ),
   },
 
-  // -------------------------------------------------------
+  // =======================================================
   // AI ANALYSIS
-  // -------------------------------------------------------
+  // =======================================================
 
   analysis: {
     run: (
@@ -325,7 +384,8 @@ const realApi = {
         typeof datasetSelection === "string" &&
         datasetSelection.trim()
       ) {
-        payload.importId = datasetSelection.trim();
+        payload.importId =
+          datasetSelection.trim();
       } else if (
         datasetSelection?.dataset_type === "legacy"
       ) {
@@ -343,7 +403,9 @@ const realApi = {
         "post",
         "/analysis/run",
         payload,
-        { timeout: 330000 }
+        {
+          timeout: 330000,
+        }
       );
     },
 
@@ -352,7 +414,9 @@ const realApi = {
         "post",
         "/analysis/complete",
         payload,
-        { timeout: 900000 }
+        {
+          timeout: 900000,
+        }
       ),
 
     getRuns: (
@@ -365,7 +429,9 @@ const realApi = {
         undefined,
         {
           params: {
-            ...(workspaceId ? { workspaceId } : {}),
+            ...(workspaceId
+              ? { workspaceId }
+              : {}),
             limit,
           },
         }
@@ -390,20 +456,22 @@ const realApi = {
       ),
   },
 
-  // -------------------------------------------------------
+  // =======================================================
   // PREFERENCES
-  // -------------------------------------------------------
+  // =======================================================
 
   preferences: {
     update: (data) =>
-      realRequest("put", "/preferences", data),
+      realRequest(
+        "put",
+        "/preferences",
+        data
+      ),
   },
 
-  // -------------------------------------------------------
+  // =======================================================
   // CHAT
-  // Conversations are individually addressed.
-  // New Chat must not call clear().
-  // -------------------------------------------------------
+  // =======================================================
 
   chat: {
     sendMessage: (payload) =>
@@ -411,11 +479,16 @@ const realApi = {
         "post",
         "/chat",
         payload,
-        { timeout: 130000 }
+        {
+          timeout: 130000,
+        }
       ),
 
     getConversations: () =>
-      realRequest("get", "/chat/conversations"),
+      realRequest(
+        "get",
+        "/chat/conversations"
+      ),
 
     getConversation: (conversationId) =>
       realRequest(
@@ -435,7 +508,9 @@ const realApi = {
           conversationId
         )}`,
         payload,
-        { timeout: 30000 }
+        {
+          timeout: 30000,
+        }
       ),
 
     deleteConversation: (conversationId) =>
@@ -451,18 +526,25 @@ const realApi = {
       realRequest("get", "/chat"),
 
     saveHistory: (messages) =>
-      realRequest("put", "/chat", { messages }),
+      realRequest(
+        "put",
+        "/chat",
+        { messages }
+      ),
 
     // Deletes all chat history for this user.
-    // Not used by New Chat.
+    // New Chat must NOT call this.
     clear: () =>
-      realRequest("delete", "/chat"),
+      realRequest(
+        "delete",
+        "/chat"
+      ),
   },
 };
 
-// ---------------------------------------------------------
+// =========================================================
 // EXPORT
-// ---------------------------------------------------------
+// =========================================================
 
 export const apiClient = apiConfig.isMock
   ? mockApi

@@ -1,6 +1,10 @@
 """PRD CRUD routes using FastAPI."""
 
 from fastapi import APIRouter, Request, Body
+from datetime import datetime, timedelta, timezone
+import httpx
+
+from config import AI_SERVICE_URL, AI_SERVICE_TIMEOUT_SECONDS
 from fastapi.responses import JSONResponse
 
 from db import get_db
@@ -203,6 +207,165 @@ def create(
 
 
 # ---------------------------------------------------------
+# AI ROADMAP GENERATION
+# ---------------------------------------------------------
+
+def _generate_roadmap_from_approved_prd(prd, uid, db):
+    """Generate and persist roadmap milestones for an approved PRD.
+
+    This function is idempotent: it will not create duplicate milestones
+    for a PRD that already has successfully generated roadmap records.
+    """
+    prd_id = prd["id"]
+    existing = list(db["roadmap"].find({
+        "userId": uid,
+        "prdId": prd_id,
+        "generatedByAI": True,
+    }))
+    generation_state = (prd.get("roadmapGeneration") or {}).get("status")
+    if existing and generation_state == "completed":
+        return {
+            "status": "completed",
+            "created": 0,
+            "items": mongo_docs_to_list(existing),
+            "message": "Roadmap milestones already exist for this PRD.",
+        }
+    # Remove any partial records left by a previous failed generation before retrying.
+    if existing and generation_state != "completed":
+        db["roadmap"].delete_many({
+            "userId": uid, "prdId": prd_id, "generatedByAI": True,
+        })
+
+    db["prds"].update_one(
+        {"id": prd_id, "userId": uid},
+        {"$set": {"roadmapGeneration": {"status": "generating", "startedAt": now_iso()}}},
+    )
+
+    feature = None
+    feature_id = prd.get("featureId") or ""
+    if feature_id:
+        feature = db["features"].find_one({"id": feature_id, "userId": uid})
+
+    context = {
+        "source": "approved_prd",
+        "prd": {
+            "id": prd_id,
+            "title": prd.get("title", ""),
+            "version": prd.get("version", "1.0"),
+            "content": prd.get("content") or {},
+        },
+        "product_context": {
+            "goal": "Turn this approved PRD into a practical implementation roadmap.",
+            "feature_ids": [feature_id] if feature_id else [],
+        },
+        "features": ([{
+            "feature_id": feature.get("id"),
+            "name": feature.get("name", ""),
+            "description": feature.get("description", ""),
+            "theme": feature.get("theme", ""),
+            "reach": feature.get("reach", 0),
+            "impact": feature.get("impact", 1),
+            "confidence": feature.get("confidence", 0),
+            "effort": feature.get("effort", 1),
+            "status": feature.get("status", "Backlog"),
+        }] if feature else []),
+        "prioritization": [],
+        "feedback": [],
+        "available_resources": "Not specified. Make conservative assumptions and list them.",
+    }
+
+    try:
+        response = httpx.post(
+            f"{AI_SERVICE_URL.rstrip('/')}/roadmap/recommendations",
+            json={"context": context},
+            timeout=AI_SERVICE_TIMEOUT_SECONDS,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        result = payload.get("data") or payload
+        milestones = result.get("milestones") or []
+        if not milestones:
+            raise ValueError("The AI returned no roadmap milestones.")
+
+        base_date = datetime.now(timezone.utc).date()
+        created_items = []
+        for index, milestone in enumerate(milestones, start=1):
+            start_week = max(1, int(milestone.get("start_week", index)))
+            end_week = max(start_week, int(milestone.get("end_week", start_week)))
+            start_date = base_date + timedelta(days=(start_week - 1) * 7)
+            target_date = base_date + timedelta(days=end_week * 7 - 1)
+            milestone_feature_ids = milestone.get("feature_ids") or []
+            item = {
+                "id": generate_id("rm-"),
+                "userId": uid,
+                "prdId": prd_id,
+                "featureId": (milestone_feature_ids[0] if milestone_feature_ids else feature_id),
+                "name": milestone.get("name") or f"Milestone {index}",
+                "objective": milestone.get("objective", ""),
+                "startDate": start_date.isoformat(),
+                "targetDate": target_date.isoformat(),
+                "priority": "High" if index == 1 else "Medium",
+                "status": "Planned",
+                "owner": "Unassigned",
+                "theme": prd.get("title", "PRD Roadmap"),
+                "milestoneId": milestone.get("milestone_id", f"milestone-{index}"),
+                "featureIds": milestone_feature_ids,
+                "rationale": milestone.get("rationale", ""),
+                "dependencies": milestone.get("dependencies") or [],
+                "successMetrics": milestone.get("success_metrics") or [],
+                "risks": milestone.get("risks") or [],
+                "generatedByAI": True,
+                "generationSource": "approved_prd",
+                "createdAt": now_iso(),
+            }
+            db["roadmap"].insert_one(item)
+            created_items.append(item)
+
+        generation = {
+            "status": "completed",
+            "completedAt": now_iso(),
+            "created": len(created_items),
+            "roadmapTitle": result.get("roadmap_title", prd.get("title", "Roadmap")),
+            "summary": result.get("recommendation_summary", ""),
+            "overallObjective": result.get("overall_objective", ""),
+            "planningHorizon": result.get("planning_horizon", ""),
+            "assumptions": result.get("assumptions") or [],
+            "risks": result.get("overall_risks") or [],
+        }
+        db["prds"].update_one(
+            {"id": prd_id, "userId": uid},
+            {"$set": {"roadmapGeneration": generation}},
+        )
+        _log_activity(uid, f'AI generated {len(created_items)} roadmap milestones from PRD "{prd.get("title", "")}"')
+        _create_prd_notification(
+            user_id=uid,
+            title="Roadmap Generated",
+            event="prd_roadmap_generated",
+            message=f'{len(created_items)} roadmap milestones generated from "{prd.get("title", "PRD")}".',
+            prd_id=prd_id,
+        )
+        return {"status": "completed", "created": len(created_items), "items": mongo_docs_to_list(created_items), "generation": generation}
+    except Exception as exc:
+        # Roll back partial generated milestones so a retry is clean.
+        db["roadmap"].delete_many({
+            "userId": uid, "prdId": prd_id, "generatedByAI": True,
+        })
+        generation = {"status": "failed", "failedAt": now_iso(), "error": str(exc)[:500]}
+        db["prds"].update_one(
+            {"id": prd_id, "userId": uid},
+            {"$set": {"roadmapGeneration": generation}},
+        )
+        _create_prd_notification(
+            user_id=uid,
+            title="Roadmap Generation Failed",
+            event="prd_roadmap_generation_failed",
+            message=f'PRD "{prd.get("title", "PRD")}" was approved, but roadmap generation failed. You can retry from the PRD.',
+            prd_id=prd_id,
+        )
+        return {"status": "failed", "created": 0, "message": "PRD approved, but AI roadmap generation failed. Retry from the PRD page.", "error": str(exc)[:500]}
+
+
+# ---------------------------------------------------------
 # UPDATE PRD
 # ---------------------------------------------------------
 
@@ -299,10 +462,41 @@ def update(
         prd_id=prd_id,
     )
 
-    return ok(
-        mongo_doc_to_dict(updated),
-        "PRD saved",
+    response_data = mongo_doc_to_dict(updated)
+
+    # Approval is the workflow transition that triggers roadmap generation.
+    # Keep the PRD approved even if the AI service is temporarily unavailable.
+    became_approved = (
+        updates.get("status") == "Approved"
+        and existing.get("status") != "Approved"
     )
+    if became_approved:
+        roadmap_result = _generate_roadmap_from_approved_prd(updated, uid, db)
+        response_data["roadmapGenerationResult"] = roadmap_result
+        refreshed_prd = db["prds"].find_one({"id": prd_id, "userId": uid})
+        response_data["roadmapGeneration"] = (refreshed_prd or {}).get("roadmapGeneration")
+
+    return ok(response_data, "PRD saved")
+
+
+@router.post("/{prd_id}/generate-roadmap")
+def generate_roadmap_for_prd(prd_id: str, request: Request):
+    """Retry roadmap generation for an approved PRD."""
+    uid = _user_id(request)
+    if not uid:
+        return _error_response("Not authenticated.", 401)
+
+    db = get_db()
+    prd = db["prds"].find_one({"id": prd_id, "userId": uid})
+    if not prd:
+        return _error_response("PRD not found.", 404)
+    if prd.get("status") != "Approved":
+        return _error_response("Only approved PRDs can generate roadmaps.")
+
+    result = _generate_roadmap_from_approved_prd(prd, uid, db)
+    if result.get("status") == "failed":
+        return _error_response(result.get("message", "Roadmap generation failed."), 503)
+    return ok(result, "Roadmap generated")
 
 
 # ---------------------------------------------------------
