@@ -12,6 +12,7 @@ from helpers import ok, fail
 from services.analysis_service import (
     AnalysisServiceError,
     run_and_save_analysis,
+    run_and_save_complete_analysis,
     list_analysis_runs,
     get_latest_analysis_run,
     get_analysis_run,
@@ -342,6 +343,179 @@ def run_analysis(
             "Analysis completed successfully."
             if result.get("status") == "completed"
             else "Analysis saved with partial results."
+        )
+
+        return ok(
+            result,
+            message,
+        )
+
+    except AnalysisServiceError as exc:
+
+        return _error_response(
+            str(exc),
+            exc.status_code,
+        )
+
+# ---------------------------------------------------------
+# RUN COMPLETE PRODUCT ANALYSIS
+# ---------------------------------------------------------
+
+
+@router.post("/complete")
+def run_complete_product_analysis(
+    request: Request,
+    body: dict | None = Body(default=None),
+):
+    """
+    Execute the complete AI product management workflow.
+
+    Includes feedback analysis, feature candidate generation,
+    feature prioritization, roadmap recommendations,
+    and executive summary generation.
+    """
+
+    uid = _user_id(request)
+
+    if not uid:
+        return _error_response(
+            "Not authenticated.",
+            401,
+        )
+
+    body = body or {}
+
+    # -----------------------------------------------------
+    # 1. VALIDATE DATASET SELECTION
+    # -----------------------------------------------------
+
+    import_id = body.get("importId")
+    dataset_name = body.get("datasetName")
+
+    if import_id is not None and dataset_name is not None:
+        return _error_response(
+            "Select either an uploaded or historical dataset, not both.",
+            400,
+        )
+
+    if import_id is not None:
+
+        if not isinstance(import_id, str) or not import_id.strip():
+            return _error_response(
+                "Invalid import ID.",
+                400,
+            )
+
+        import_id = import_id.strip()
+
+        owned_dataset = get_db()["feedback"].find_one(
+            {
+                "userId": uid,
+                "import_id": import_id,
+            },
+            {"_id": 1},
+        )
+
+        if not owned_dataset:
+            return _error_response(
+                "Uploaded dataset not found or does not belong to you.",
+                404,
+            )
+
+    if dataset_name is not None:
+
+        if not isinstance(dataset_name, str) or not dataset_name.strip():
+            return _error_response(
+                "Invalid historical dataset name.",
+                400,
+            )
+
+        dataset_name = dataset_name.strip()
+
+        owned_dataset = get_db()["feedback"].find_one(
+            {
+                "userId": uid,
+                "dataset": dataset_name,
+                "$or": [
+                    {"import_id": {"$exists": False}},
+                    {"import_id": None},
+                    {"import_id": ""},
+                ],
+            },
+            {"_id": 1},
+        )
+
+        if not owned_dataset:
+            return _error_response(
+                "Historical dataset not found or does not belong to you.",
+                404,
+            )
+
+    # -----------------------------------------------------
+    # 2. VALIDATE PRODUCT NAME
+    # -----------------------------------------------------
+
+    product_name = body.get("productName") or body.get("product_name")
+
+    if not isinstance(product_name, str) or not product_name.strip():
+        return _error_response(
+            "Product name is required.",
+            422,
+        )
+
+    product_name = product_name.strip()
+
+    # -----------------------------------------------------
+    # 3. RESOLVE WORKSPACE
+    # -----------------------------------------------------
+
+    workspace_id, workspace_error = _resolve_workspace(
+        uid,
+        body.get("workspaceId"),
+    )
+
+    if workspace_error:
+        return _error_response(
+            workspace_error,
+            404,
+        )
+
+    # -----------------------------------------------------
+    # 4. EXECUTE COMPLETE AI WORKFLOW
+    # -----------------------------------------------------
+
+    try:
+
+        result = run_and_save_complete_analysis(
+            user_id=uid,
+            product_name=product_name,
+            workspace_id=workspace_id,
+            import_id=import_id,
+            dataset_name=dataset_name,
+            product_context=body.get("productContext"),
+            business_goals=body.get("businessGoals") or [],
+            available_resources=body.get("availableResources"),
+            prioritization_strategy=body.get(
+                "prioritizationStrategy",
+                "balanced",
+            ),
+            batch_size=body.get("batchSize", 200),
+        )
+
+        # -------------------------------------------------
+        # 5. CREATE NOTIFICATION
+        # -------------------------------------------------
+
+        _create_analysis_notification(
+            user_id=uid,
+            result=result,
+            workspace_id=workspace_id,
+        )
+
+        message = (
+            "Complete product analysis finished successfully."
+            if result.get("status") == "completed"
+            else "Complete product analysis finished with partial results."
         )
 
         return ok(

@@ -94,7 +94,7 @@ from app.services.batch_orchestrator import (
 )
 
 from app.services.complete_analysis_orchestrator import (
-    run_complete_analysis,
+    run_complete_analysis as orchestrate_complete_analysis,
 )
 
 
@@ -697,7 +697,7 @@ def complete_product_analysis(
             request.product_name,
         )
 
-        result = run_complete_analysis(request)
+        result = orchestrate_complete_analysis(request)
 
         logger.info(
             "Complete product analysis finished with status: %s",

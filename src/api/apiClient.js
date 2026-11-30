@@ -347,6 +347,14 @@ const realApi = {
       );
     },
 
+    runComplete: (payload) =>
+      realRequest(
+        "post",
+        "/analysis/complete",
+        payload,
+        { timeout: 900000 }
+      ),
+
     getRuns: (
       workspaceId = null,
       limit = 20

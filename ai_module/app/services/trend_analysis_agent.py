@@ -293,17 +293,20 @@ def _build_week_range(
 # ---------------------------------------------------------
 
 
+
 def _serialize_context_items(
     items: list[dict[str, Any]],
     source_agent: str,
     feedback_by_id: dict[str, Any],
     all_weeks: list[date],
+    reference_prefix: str,
+    context_id_map: dict[str, list[str]],
 ) -> list[dict[str, Any]]:
     """
     Build compact topic summaries from an upstream agent.
 
-    Original feedback text is not repeated here. The upstream agent
-    has already interpreted that evidence.
+    Original feedback IDs are stored in a trusted Python mapping.
+    Gemini receives only deterministic context references.
 
     Python calculates:
     - Total mentions
@@ -352,6 +355,12 @@ def _serialize_context_items(
                 f"for '{topic_name}': {sorted(unknown_ids)}"
             )
 
+        reference = (
+            f"{reference_prefix}{len(serialized) + 1}"
+        )
+
+        context_id_map[reference] = feedback_ids
+
         weekly_counter = Counter()
         source_channels = set()
 
@@ -381,6 +390,7 @@ def _serialize_context_items(
 
         serialized.append(
             {
+                "context_ref": reference,
                 "topic": topic_name,
                 "category": item.get(
                     "category",
@@ -392,7 +402,6 @@ def _serialize_context_items(
                 ),
                 "source_agent": source_agent,
                 "total_mentions": len(feedback_ids),
-                "feedback_ids": feedback_ids,
                 "source_channels": sorted(source_channels),
                 "weekly_counts": weekly_counts,
             }
@@ -401,9 +410,15 @@ def _serialize_context_items(
     return serialized
 
 
+
 def _build_topic_context(
     request: TrendAnalysisRequest,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+) -> tuple[
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    dict[str, list[str]],
+]:
     """
     Build trend topics from the three preceding agents.
 
@@ -411,9 +426,13 @@ def _build_topic_context(
         topic_context
         overall_weekly_activity
         legacy_feedback_data
+        context_id_map
 
     Raw feedback is only included as a fallback when upstream
     topic context is completely unavailable.
+
+    Original feedback IDs remain in the trusted Python mapping.
+    Gemini receives only deterministic context references.
     """
 
     feedback_by_id = {
@@ -453,12 +472,18 @@ def _build_topic_context(
         for week in all_weeks
     ]
 
+    # Maintain a trusted mapping between context references
+    # and the original feedback IDs.
+    context_id_map = {}
+
     # Agent 1 context.
     theme_context = _serialize_context_items(
         request.theme_context,
         "Agent 1 - Theme Extraction",
         feedback_by_id,
         all_weeks,
+        "T",
+        context_id_map,
     )
 
     # Agent 2 context.
@@ -467,6 +492,8 @@ def _build_topic_context(
         "Agent 2 - Pain Point Identification",
         feedback_by_id,
         all_weeks,
+        "P",
+        context_id_map,
     )
 
     # Agent 3 context.
@@ -475,6 +502,8 @@ def _build_topic_context(
         "Agent 3 - Feature Clustering",
         feedback_by_id,
         all_weeks,
+        "F",
+        context_id_map,
     )
 
     topic_context = (
@@ -489,23 +518,37 @@ def _build_topic_context(
 
     if not topic_context:
 
-        legacy_feedback_data = [
-            {
-                "feedback_id": item.feedback_id,
-                "source_channel": item.source_channel,
-                "raw_text": item.raw_text,
-                "timestamp": (
-                    normalized_timestamps[item.feedback_id].isoformat()
-                ),
-            }
-            for item in request.feedback
-        ]
+        for index, item in enumerate(
+            request.feedback,
+            start=1,
+        ):
+
+            reference = f"R{index}"
+
+            context_id_map[reference] = [
+                item.feedback_id
+            ]
+
+            legacy_feedback_data.append(
+                {
+                    "context_ref": reference,
+                    "source_channel": item.source_channel,
+                    "raw_text": item.raw_text,
+                    "timestamp": (
+                        normalized_timestamps[
+                            item.feedback_id
+                        ].isoformat()
+                    ),
+                }
+            )
 
     return (
         topic_context,
         overall_weekly_activity,
         legacy_feedback_data,
+        context_id_map,
     )
+
 
 
 # ---------------------------------------------------------
@@ -564,11 +607,13 @@ def _calculate_trend_direction(
 def _build_result(
     output: TrendAnalysisOutput,
     request: TrendAnalysisRequest,
+    context_id_map: dict[str, list[str]],
 ) -> TrendAnalysisResult:
     """
     Validate AI evidence and calculate trend metadata from original data.
 
     Python determines:
+    - Original feedback IDs from trusted context references
     - Weekly mention counts
     - Trend direction
     - Total mentions
@@ -599,18 +644,35 @@ def _build_result(
 
     for trend in output.trends:
 
-        # Reject duplicate feedback IDs.
-        if (
-            len(trend.feedback_ids)
-            != len(set(trend.feedback_ids))
-        ):
+        # Reject context references not created by Python.
+        unknown_refs = (
+            set(trend.context_refs)
+            - set(context_id_map)
+        )
+
+        if unknown_refs:
             raise TrendAnalysisError(
-                f"Duplicate feedback IDs found in trend: {trend.topic}"
+                f"Unknown context references found in trend: "
+                f"{trend.topic}: {sorted(unknown_refs)}"
             )
 
-        # Reject IDs not present in original records.
+        # Resolve context references to original feedback IDs.
+        feedback_ids = list(
+            dict.fromkeys(
+                feedback_id
+                for context_ref in trend.context_refs
+                for feedback_id in context_id_map[context_ref]
+            )
+        )
+
+        if not feedback_ids:
+            raise TrendAnalysisError(
+                f"No original feedback records found for trend: {trend.topic}"
+            )
+
+        # Reject feedback IDs not present in original records.
         unknown_ids = (
-            set(trend.feedback_ids)
+            set(feedback_ids)
             - set(feedback_by_id)
         )
 
@@ -619,16 +681,10 @@ def _build_result(
                 f"Unknown feedback IDs found in trend: {trend.topic}"
             )
 
-        # Validate the LLM's mention count.
-        if trend.total_mentions != len(trend.feedback_ids):
-            raise TrendAnalysisError(
-                f"Incorrect mention count for trend: {trend.topic}"
-            )
-
         # Calculate weekly counts from original timestamps.
         counts_by_week = Counter()
 
-        for feedback_id in trend.feedback_ids:
+        for feedback_id in feedback_ids:
 
             timestamp = _normalize_datetime(
                 feedback_by_id[feedback_id].timestamp
@@ -657,9 +713,9 @@ def _build_result(
                 category=trend.category,
                 description=trend.description,
                 trend_direction=direction,
-                total_mentions=len(trend.feedback_ids),
+                total_mentions=len(feedback_ids),
                 weekly_counts=weekly_counts,
-                feedback_ids=trend.feedback_ids,
+                feedback_ids=feedback_ids,
             )
         )
 
@@ -787,9 +843,20 @@ PART B - IDENTIFY TEMPORAL PATTERNS
 
 5. Distinguish stable topics from topics with insufficient evidence.
 
-6. Use the supplied weekly counts and original feedback IDs.
+6. Use the supplied weekly counts and context references.
 
-7. Never invent dates, feedback IDs, counts or topics.
+7. Never invent dates, context references, counts or topics.
+
+8. Use only context_ref values explicitly supplied in the input.
+
+9. Context references beginning with T represent themes.
+
+10. Context references beginning with P represent pain points.
+
+11. Context references beginning with F represent feature clusters.
+
+12. Context references beginning with R represent raw feedback
+    fallback records.
 
 
 PART C - CONSOLIDATE TOPICS
@@ -802,10 +869,15 @@ PART C - CONSOLIDATE TOPICS
 3. Preserve distinct issues even when they belong
    to the same broader theme.
 
-4. Do not count the same feedback ID twice inside a trend.
+4. Do not repeat the same context reference inside one trend.
 
-5. Different trends may refer to overlapping feedback
-   when the feedback genuinely supports distinct topics.
+5. Different trends may refer to overlapping context references
+   when the evidence genuinely supports distinct topics.
+
+6. Every identified trend must contain at least one valid
+   context reference.
+
+7. Never create a context reference that was not supplied.
 
 
 PART D - STRUCTURED OUTPUT
@@ -815,13 +887,22 @@ For every trend provide:
 - topic
 - category
 - description
-- feedback_ids
-- total_mentions equal to the number of feedback IDs
-- trend_direction set to "Insufficient Data"
-- weekly_counts as an empty list
+- context_refs
 
-The application calculates weekly counts and trend direction
-from original feedback timestamps.
+The context_refs field must contain the exact context_ref
+values from the supplied upstream findings or raw feedback
+fallback records.
+
+Do not return:
+
+- feedback_ids
+- total_mentions
+- trend_direction
+- weekly_counts
+
+The application resolves context references into original
+feedback IDs and calculates all numerical trend metadata
+from the original feedback timestamps.
 
 Also provide:
 
@@ -836,10 +917,12 @@ IMPORTANT RULES:
 - Use upstream findings as the primary source of topic context.
 - Use original feedback only when it is supplied as fallback.
 - Do not invent customer concerns.
-- Do not invent evidence or feedback IDs.
+- Do not invent evidence or context references.
 - Do not calculate fake weekly counts.
 - Never claim a trend is increasing based only on one isolated mention.
 - Mention data limitations when evidence is insufficient.
+- Never attempt to reconstruct original feedback IDs.
+- Return only valid context references supplied in the input.
 
 Return a valid structured TrendAnalysisOutput.
 
@@ -847,8 +930,9 @@ Return a valid structured TrendAnalysisOutput.
 
         expected_output=(
             "A structured TrendAnalysisOutput containing evidence-based "
-            "topics, original feedback IDs and an overall trend summary. "
-            "Weekly counts and directions must be left for Python."
+            "topics, valid context references and an overall trend summary. "
+            "Original feedback IDs, weekly counts and trend directions "
+            "must be resolved and calculated by Python."
         ),
 
         agent=agent,
@@ -867,6 +951,8 @@ Return a valid structured TrendAnalysisOutput.
 # MAIN TREND ANALYSIS EXECUTION
 # ---------------------------------------------------------
 
+
+#--------------------------------------------------
 
 def analyze_feedback_trends(
     request: TrendAnalysisRequest,
@@ -899,6 +985,7 @@ def analyze_feedback_trends(
             topic_context,
             overall_weekly_activity,
             legacy_feedback_data,
+            context_id_map,
         ) = _build_topic_context(request)
 
         theme_context = [
@@ -1055,6 +1142,7 @@ def analyze_feedback_trends(
         final_result = _build_result(
             output,
             request,
+            context_id_map,
         )
 
         logger.info(

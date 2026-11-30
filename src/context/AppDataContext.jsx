@@ -740,6 +740,139 @@ export function AppDataProvider({ children }) {
   );
 
 
+    // ---------------------------------------------------------
+  // RUN COMPLETE PRODUCT ANALYSIS
+  // ---------------------------------------------------------
+
+  const runCompleteAnalysis = useCallback(
+    async (workspaceId = null, datasetSelection = null) => {
+      if (!user) {
+        return {
+          success: false,
+          message: "Please log in before running AI analysis.",
+        };
+      }
+
+      if (typeof apiClient.analysis?.runComplete !== "function") {
+        return {
+          success: false,
+          message: "Complete AI analysis is unavailable in the current API mode.",
+        };
+      }
+
+      const workspaces = state.data?.workspaces || [];
+      const activeWorkspaceId = state.data?.activeWorkspaceId || null;
+      const selectedWorkspaceId = workspaceId || activeWorkspaceId;
+
+      const activeWorkspace = workspaces.find(
+        (workspace) => workspace.id === selectedWorkspaceId
+      );
+
+      if (!activeWorkspace?.name?.trim()) {
+        return {
+          success: false,
+          message: "Please create or select a workspace before running complete analysis.",
+        };
+      }
+
+      if (typeof datasetSelection === "string" && !datasetSelection.trim()) {
+        return {
+          success: false,
+          message: "Please select a valid uploaded dataset.",
+        };
+      }
+
+      let datasetPayload = {};
+
+      if (typeof datasetSelection === "string") {
+        datasetPayload.importId = datasetSelection.trim();
+      } else if (datasetSelection && typeof datasetSelection === "object") {
+        if (
+          datasetSelection.dataset_type === "import" &&
+          typeof datasetSelection.import_id === "string" &&
+          datasetSelection.import_id.trim()
+        ) {
+          datasetPayload.importId = datasetSelection.import_id.trim();
+        } else if (
+          datasetSelection.dataset_type === "legacy" &&
+          typeof datasetSelection.dataset_name === "string" &&
+          datasetSelection.dataset_name.trim()
+        ) {
+          datasetPayload.datasetName = datasetSelection.dataset_name.trim();
+        } else {
+          return {
+            success: false,
+            message: "Please select a valid dataset.",
+          };
+        }
+      }
+
+      const payload = {
+        workspaceId: selectedWorkspaceId,
+        productName: activeWorkspace.name.trim(),
+        productContext: activeWorkspace.description || null,
+        prioritizationStrategy: "balanced",
+        batchSize: 200,
+        ...datasetPayload,
+      };
+
+      setAnalysis((previous) => ({
+        ...previous,
+        running: true,
+        error: null,
+      }));
+
+      try {
+        const response = await apiClient.analysis.runComplete(payload);
+
+        if (!response.success) {
+          setAnalysis((previous) => ({
+            ...previous,
+            running: false,
+            error: response.message || "Complete analysis failed.",
+          }));
+
+          return response;
+        }
+
+        const historyResponse = await apiClient.analysis.getRuns(
+          selectedWorkspaceId,
+          20
+        );
+
+        setAnalysis((previous) => ({
+          ...previous,
+          running: false,
+          loading: false,
+          error: historyResponse.success
+            ? null
+            : "Analysis was saved, but history could not be refreshed.",
+          latest: response.data,
+          runs: historyResponse.success
+            ? historyResponse.data?.items || []
+            : previous.runs,
+        }));
+
+        return response;
+      } catch (error) {
+        const message =
+          error?.message || "Complete AI analysis could not be completed.";
+
+        setAnalysis((previous) => ({
+          ...previous,
+          running: false,
+          error: message,
+        }));
+
+        return {
+          success: false,
+          message,
+        };
+      }
+    },
+    [user, state.data]
+  );
+
   // -------------------------------------------------------
   // RETRIEVE A PARTICULAR ANALYSIS RUN
 
@@ -1034,11 +1167,9 @@ export function AppDataProvider({ children }) {
     // AI analysis actions.
 
     runAnalysis,
-
+    runCompleteAnalysis,
     refreshAnalysis,
-
     getAnalysisRun,
-
 
 
     // Dataset actions.

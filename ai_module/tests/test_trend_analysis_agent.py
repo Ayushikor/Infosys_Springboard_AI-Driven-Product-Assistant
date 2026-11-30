@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from app.schemas.trend_analysis import (
     TrendFeedbackItem,
     TrendAnalysisRequest,
-    IdentifiedTrend,
+    TrendDraft,
     TrendAnalysisOutput,
 )
 
@@ -53,15 +53,20 @@ def create_request():
     )
 
 
-def create_trend(*feedback_ids):
-    return IdentifiedTrend(
+def create_context_id_map():
+    return {
+        "R1": ["FB-001"],
+        "R2": ["FB-002"],
+        "R3": ["FB-003"],
+    }
+
+
+def create_trend(*context_refs):
+    return TrendDraft(
         topic="Slow Checkout",
         category="Performance",
         description="Customers report slow checkout performance.",
-        trend_direction="Insufficient Data",
-        total_mentions=len(feedback_ids),
-        weekly_counts=[],
-        feedback_ids=list(feedback_ids),
+        context_refs=list(context_refs),
     )
 
 
@@ -69,9 +74,9 @@ def create_output():
     return TrendAnalysisOutput(
         trends=[
             create_trend(
-                "FB-001",
-                "FB-002",
-                "FB-003",
+                "R1",
+                "R2",
+                "R3",
             )
         ],
         overall_summary="Checkout performance complaints increased.",
@@ -127,6 +132,7 @@ def test_increasing_trend_direction():
     result = _build_result(
         create_output(),
         create_request(),
+        create_context_id_map(),
     )
 
     trend = result.trends[0]
@@ -140,6 +146,7 @@ def test_weekly_counts_calculated_from_timestamps():
     result = _build_result(
         create_output(),
         create_request(),
+        create_context_id_map(),
     )
 
     weekly_counts = result.trends[0].weekly_counts
@@ -149,43 +156,82 @@ def test_weekly_counts_calculated_from_timestamps():
     assert weekly_counts[1].mention_count == 2
 
 
-# ---------------------------------------------------------
-# FEEDBACK ID VALIDATION TESTS
-# ---------------------------------------------------------
-
-
-def test_unknown_feedback_id_rejected():
+def test_overlapping_context_references_do_not_duplicate_feedback():
 
     request = create_request()
 
     output = TrendAnalysisOutput(
         trends=[
             create_trend(
-                "FB-001",
-                "FB-999",
+                "R1",
+                "T1",
+            )
+        ],
+        overall_summary="Checkout performance complaints increased.",
+    )
+
+    context_id_map = {
+        "R1": ["FB-001"],
+        "T1": ["FB-001", "FB-002"],
+    }
+
+    result = _build_result(
+        output,
+        request,
+        context_id_map,
+    )
+
+    trend = result.trends[0]
+
+    assert trend.feedback_ids == [
+        "FB-001",
+        "FB-002",
+    ]
+
+    assert trend.total_mentions == 2
+
+
+# ---------------------------------------------------------
+# CONTEXT REFERENCE VALIDATION TESTS
+# ---------------------------------------------------------
+
+
+def test_unknown_context_reference_rejected():
+
+    request = create_request()
+
+    output = TrendAnalysisOutput(
+        trends=[
+            create_trend(
+                "R1",
+                "R999",
             )
         ],
         overall_summary="Test summary.",
     )
 
-    with pytest.raises(TrendAnalysisError):
+    with pytest.raises(
+        TrendAnalysisError,
+        match="Unknown context references",
+    ):
 
         _build_result(
             output,
             request,
+            create_context_id_map(),
         )
 
 
-def test_duplicate_feedback_ids_within_trend_rejected():
+def test_duplicate_context_references_within_trend_rejected():
 
     with pytest.raises(
         ValidationError,
-        match="Duplicate feedback IDs inside a trend",
+        match="Duplicate context references inside a trend",
     ):
 
         create_trend(
-            "FB-001",
-            "FB-001",
+            "R1",
+            "R1",
         )
 
 
@@ -195,7 +241,7 @@ def test_feedback_not_belonging_to_a_trend_is_allowed():
 
     output = TrendAnalysisOutput(
         trends=[
-            create_trend("FB-001")
+            create_trend("R1")
         ],
         overall_summary=(
             "Only one recurring topic was identified."
@@ -205,6 +251,7 @@ def test_feedback_not_belonging_to_a_trend_is_allowed():
     result = _build_result(
         output,
         request,
+        create_context_id_map(),
     )
 
     assert result.total_feedback_analyzed == 3
@@ -253,6 +300,7 @@ def test_naive_timestamp_rejected():
         _build_result(
             output,
             request,
+            {},
         )
 
 

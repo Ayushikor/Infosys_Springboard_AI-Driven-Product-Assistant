@@ -870,6 +870,231 @@ def run_and_save_analysis(
         raise AnalysisServiceError(message, 503) from exc
 
 
+def run_and_save_complete_analysis(
+    user_id: str,
+    product_name: str,
+    workspace_id: str | None = None,
+    import_id: str | None = None,
+    dataset_name: str | None = None,
+    product_context: str | None = None,
+    business_goals: list[str] | None = None,
+    available_resources: str | None = None,
+    prioritization_strategy: str = "balanced",
+    batch_size: int = DEFAULT_ANALYSIS_BATCH_SIZE,
+) -> dict:
+    """Run and persist the complete AI product analysis workflow."""
+
+    if not isinstance(product_name, str) or len(product_name.strip()) < 2:
+        raise AnalysisServiceError("A valid product name is required.", 422)
+
+    if batch_size < 2 or batch_size > 500:
+        raise AnalysisServiceError("Batch size must be between 2 and 500.", 422)
+
+    if import_id and dataset_name:
+        raise AnalysisServiceError(
+            "Select either an uploaded dataset or a historical dataset.",
+            400,
+        )
+
+    db = get_db()
+    query = _build_feedback_query(
+        user_id=user_id,
+        workspace_id=workspace_id,
+        import_id=import_id,
+        dataset_name=dataset_name,
+    )
+
+    projection = {
+        "_id": 0,
+        "id": 1,
+        "title": 1,
+        "message": 1,
+        "source": 1,
+        "createdAt": 1,
+        "dataset": 1,
+    }
+
+    try:
+        total_records = db["feedback"].count_documents(query)
+        _validate_feedback_count(total_records)
+
+        cursor = (
+            db["feedback"]
+            .find(query, projection)
+            .sort([
+                ("createdAt", ASCENDING),
+                ("id", ASCENDING),
+            ])
+        )
+
+        records = [
+            _normalize_feedback_document(document)
+            for document in cursor
+        ]
+
+        if len(records) != total_records:
+            raise AnalysisServiceError(
+                "Feedback records changed during retrieval.",
+                409,
+            )
+
+    except AnalysisServiceError:
+        raise
+    except Exception as exc:
+        logger.exception("Could not retrieve complete-analysis feedback.")
+        raise AnalysisServiceError(
+            "Could not retrieve feedback records.",
+            503,
+        ) from exc
+
+    run_id = generate_id("complete-analysis-")
+    created_at = now_iso()
+
+    initial_document = {
+        "id": run_id,
+        "run_id": run_id,
+        "userId": user_id,
+        "workspaceId": workspace_id,
+        "input_source": "complete_product_analysis",
+        "import_id": import_id,
+        "dataset_name": dataset_name,
+        "product_name": product_name.strip(),
+        "input_record_count": total_records,
+        "batch_size": batch_size,
+        "status": "running",
+        "success": False,
+        "pipeline_type": "complete_product_analysis",
+        "createdAt": created_at,
+        "updatedAt": created_at,
+        "startedAt": created_at,
+        "completedAt": None,
+    }
+
+    try:
+        db["analysis_runs"].insert_one(initial_document)
+    except Exception as exc:
+        logger.exception("Could not create complete-analysis record.")
+        raise AnalysisServiceError(
+            "Could not create the analysis record.",
+            503,
+        ) from exc
+
+    endpoint = (
+        f"{Config.AI_SERVICE_URL.rstrip('/')}/analysis/complete"
+    )
+
+    payload = {
+        "feedback_records": records,
+        "batch_size": batch_size,
+        "product_name": product_name.strip(),
+        "product_context": product_context,
+        "business_goals": business_goals or [],
+        "available_resources": available_resources,
+        "prioritization_strategy": prioritization_strategy,
+    }
+
+    timeout = httpx.Timeout(
+        Config.AI_SERVICE_TIMEOUT_SECONDS,
+        connect=10.0,
+    )
+
+    try:
+        response = httpx.post(
+            endpoint,
+            json=payload,
+            timeout=timeout,
+        )
+        response.raise_for_status()
+
+        result = response.json()
+
+        if not isinstance(result, dict):
+            raise ValueError("AI module returned an invalid response.")
+
+        if not isinstance(result.get("analysis"), dict):
+            raise ValueError("AI response is missing feedback analysis.")
+
+    except httpx.TimeoutException as exc:
+        _mark_failed(db["analysis_runs"], run_id, "AI analysis timed out.")
+        raise AnalysisServiceError(
+            "Complete AI analysis timed out. Try a smaller dataset.",
+            504,
+        ) from exc
+
+    except httpx.HTTPStatusError as exc:
+        logger.exception("AI module returned an HTTP error.")
+        _mark_failed(db["analysis_runs"], run_id, "AI module returned an error.")
+        raise AnalysisServiceError(
+            "The AI analysis service returned an error.",
+            503,
+        ) from exc
+
+    except (httpx.RequestError, ValueError, TypeError) as exc:
+        logger.exception("Complete AI analysis request failed.")
+        _mark_failed(db["analysis_runs"], run_id, str(exc))
+        raise AnalysisServiceError(
+            "Could not complete the AI analysis request.",
+            503,
+        ) from exc
+
+    analysis = result["analysis"]
+    batch_summary = analysis.get("batch_summary", {})
+
+    saved_fields = {
+        "status": result.get("status", "partial_success"),
+        "success": bool(result.get("success", False)),
+        "total_feedback_analyzed": total_records,
+        "total_batches": batch_summary.get("total_batches", 1),
+        "completed_batches": batch_summary.get("completed_batches", 0),
+        "partial_or_failed_batches": batch_summary.get(
+            "partial_or_failed_batches", 0
+        ),
+        "agent_status": analysis.get("agent_status", {}),
+        "results": analysis.get("results", {}),
+        "complete_analysis": result,
+        "prioritization": result.get("prioritization"),
+        "roadmap": result.get("roadmap"),
+        "executive_summary": result.get("executive_summary"),
+        "stage_status": result.get("stage_status", {}),
+        "errors": result.get("errors", []),
+        "token_usage": result.get("token_usage", {}),
+        "source_counts": analysis.get("source_counts", {}),
+        "completedAt": now_iso(),
+        "updatedAt": now_iso(),
+    }
+
+    try:
+        db["analysis_runs"].update_one(
+            {
+                "run_id": run_id,
+                "userId": user_id,
+            },
+            {"$set": saved_fields},
+        )
+
+        saved_document = db["analysis_runs"].find_one({
+            "run_id": run_id,
+            "userId": user_id,
+        })
+
+        if saved_document is None:
+            raise RuntimeError("Saved analysis record could not be retrieved.")
+
+        return mongo_doc_to_dict(saved_document)
+
+    except Exception as exc:
+        logger.exception("Could not persist complete-analysis results.")
+        _mark_failed(
+            db["analysis_runs"],
+            run_id,
+            "Could not save complete-analysis results.",
+        )
+        raise AnalysisServiceError(
+            "AI analysis completed, but results could not be saved.",
+            503,
+        ) from exc
+
+
 def list_analysis_runs(
     user_id: str,
     workspace_id: str | None = None,
