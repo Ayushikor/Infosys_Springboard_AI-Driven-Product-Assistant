@@ -1096,7 +1096,8 @@ export default function PRDViewer() {
             themes={themes}
 
             onSave={onSave}
-
+            showToast={showToast}
+            refresh={refresh}
             onRequestDelete={() => setPrdToDelete(selected)}
 
           />
@@ -1261,7 +1262,8 @@ function PRDDocument({
   feedback,
 
   onSave,
-
+  showToast,
+  refresh,
   onRequestDelete,
 
 }) {
@@ -1386,19 +1388,47 @@ function PRDDocument({
 
 
   const changeStatus = async (nextStatus) => {
-
+    if (nextStatus === status) return;
     const previousStatus = status;
-
     setStatus(nextStatus);
-
-
-    const saved = await onSave(prd.id, { status: nextStatus });
-
-
-    if (!saved) setStatus(previousStatus);
-
+    const response = await apiClient.prds.update(prd.id, { status: nextStatus });
+    if (!response?.success) {
+      setStatus(previousStatus);
+      showToast('error', response?.message || 'Could not update PRD status.');
+      return;
+    }
+    await refresh();
+    if (nextStatus === 'Approved' && previousStatus !== 'Approved') {
+      const generation = response?.data?.roadmapGenerationResult;
+      if (generation?.status === 'completed') {
+        showToast('success', `PRD approved. ${generation.created || 0} roadmap milestone(s) generated.`);
+      } else if (generation?.status === 'failed') {
+        showToast('error', generation.message || 'PRD approved, but roadmap generation failed. Use Retry Roadmap Generation.');
+      } else {
+        showToast('success', 'PRD status updated to Approved.');
+      }
+    } else {
+      showToast('success', 'PRD status updated.');
+    }
   };
 
+  const retryRoadmapGeneration = async () => {
+    setSaving(true);
+    try {
+      const response = await apiClient.prds.generateRoadmap(prd.id);
+      await refresh();
+      if (response?.success) {
+        showToast('success', `${response?.data?.created || 0} roadmap milestone(s) generated.`);
+      } else {
+        showToast('error', response?.message || 'Roadmap generation failed.');
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+
+  const roadmapGeneration = prd.roadmapGeneration || null;
 
   const sectionKeys = [
 
@@ -1410,6 +1440,23 @@ function PRDDocument({
   return (
 
     <div id="prd-print-root" className="card overflow-hidden print:shadow-none">
+
+      {status === 'Approved' && roadmapGeneration && (
+        <div className={`mx-5 mt-4 rounded-xl border p-3 text-sm ${roadmapGeneration.status === 'completed' ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300' : roadmapGeneration.status === 'failed' ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300' : 'border-violet-200 bg-violet-50 text-violet-800 dark:border-violet-900 dark:bg-violet-950/30 dark:text-violet-300'}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <strong>AI Roadmap: {roadmapGeneration.status || 'pending'}</strong>
+              {roadmapGeneration.status === 'completed' && <p className="mt-1">{roadmapGeneration.created || 0} milestone(s) generated from this approved PRD.</p>}
+              {roadmapGeneration.status === 'failed' && <p className="mt-1">Generation failed. Your PRD remains approved. {roadmapGeneration.error || ''}</p>}
+            </div>
+            {roadmapGeneration.status === 'failed' && (
+              <button type="button" onClick={retryRoadmapGeneration} disabled={saving} className="rounded-lg border border-current px-3 py-1.5 text-xs font-semibold disabled:opacity-50">
+                {saving ? 'Retrying…' : 'Retry Roadmap Generation'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 p-5 dark:border-navy-700 print:hidden">
 

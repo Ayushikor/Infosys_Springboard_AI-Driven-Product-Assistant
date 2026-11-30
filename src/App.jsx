@@ -62,12 +62,14 @@ const THEME_ROLES = [
   'Executive',
 ];
 
+// Role wrapper
 const withRoles = (roles, page) => (
   <RoleGuard allowedRoles={roles}>
     {page}
   </RoleGuard>
 );
 
+// Loading fallback
 const Loader = () => (
   <div className="flex h-64 items-center justify-center">
     <div
@@ -85,7 +87,7 @@ export default function App() {
     <Suspense fallback={<Loader />}>
       <Routes>
 
-        {/* Public routes */}
+        {/* ================= PUBLIC ROUTES ================= */}
 
         <Route
           path="/"
@@ -115,7 +117,7 @@ export default function App() {
           }
         />
 
-        {/* Protected routes */}
+        {/* ================= PROTECTED ROUTES ================= */}
 
         <Route
           element={
@@ -125,7 +127,7 @@ export default function App() {
           }
         >
 
-          {/* Role-specific dashboards */}
+          {/* Dashboard */}
 
           <Route
             path="/dashboard"
@@ -151,29 +153,35 @@ export default function App() {
             element={withRoles(ALL_ROLES, <FeedbackList />)}
           />
 
+          {/* Themes */}
+
           <Route
             path="/themes"
             element={withRoles(THEME_ROLES, <ThemesDashboard />)}
           />
 
-          {/* Product management */}
+          {/* Feature Prioritization */}
 
           <Route
             path="/prioritization"
             element={withRoles(PRODUCT_ROLES, <Prioritization />)}
           />
 
+          {/* PRD Viewer */}
+
           <Route
             path="/prd"
             element={withRoles(ALL_ROLES, <PRDViewer />)}
           />
+
+          {/* Product Roadmap */}
 
           <Route
             path="/roadmap"
             element={withRoles(ALL_ROLES, <Roadmap />)}
           />
 
-          {/* Strategy */}
+          {/* Strategy Report */}
 
           <Route
             path="/strategy-report"
@@ -194,7 +202,7 @@ export default function App() {
             element={withRoles(ALL_ROLES, <Settings />)}
           />
 
-          {/* Admin only */}
+          {/* Admin */}
 
           <Route
             path="/admin/users"
@@ -207,9 +215,12 @@ export default function App() {
 
         </Route>
 
-        {/* Not found */}
+        {/* ================= FALLBACK ================= */}
 
-        <Route path="*" element={<NotFound />} />
+        <Route
+          path="*"
+          element={<NotFound />}
+        />
 
       </Routes>
     </Suspense>

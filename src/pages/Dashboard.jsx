@@ -331,6 +331,7 @@ export default function Dashboard() {
 
 
   const [selectedDatasetKey, setSelectedDatasetKey] = useState("");
+  const [batchProgress, setBatchProgress] = useState(null);
 
   // -------------------------------------------------------
   // DATASET STATE
@@ -343,9 +344,13 @@ export default function Dashboard() {
       ? `legacy:${dataset.dataset_name}`
       : `import:${dataset.import_id}`;
 
+  const ALL_DATASETS_KEY = "__ALL_DATASETS__";
+
   const selectedDataset = uploadedDatasets.find(
     (dataset) => getDatasetKey(dataset) === selectedDatasetKey
   );
+
+  const analyzeAllSelected = selectedDatasetKey === ALL_DATASETS_KEY;
 
   // -------------------------------------------------------
 
@@ -472,6 +477,38 @@ export default function Dashboard() {
   const handleRunAnalysis = async () => {
     setAnalysisMessage("");
 
+    if (analyzeAllSelected) {
+      if (!uploadedDatasets.length) {
+        setAnalysisMessage("No datasets are available to analyse.");
+        return;
+      }
+      const confirmed = window.confirm(
+        `Run the four-agent AI analysis on ALL ${uploadedDatasets.length.toLocaleString()} datasets?\n\nDatasets will be processed sequentially. This may take a very long time. Failed datasets will be recorded and processing will continue.`
+      );
+      if (!confirmed) return;
+
+      const failures = [];
+      let succeeded = 0;
+      setBatchProgress({ type: "standard", total: uploadedDatasets.length, current: 0, succeeded: 0, failed: 0, currentName: "Starting…" });
+
+      for (let index = 0; index < uploadedDatasets.length; index += 1) {
+        const dataset = uploadedDatasets[index];
+        const name = dataset.fileName || dataset.dataset_name || `Dataset ${index + 1}`;
+        setBatchProgress({ type: "standard", total: uploadedDatasets.length, current: index + 1, succeeded, failed: failures.length, currentName: name });
+        try {
+          const response = await runAnalysis(null, dataset);
+          if (response?.success) succeeded += 1;
+          else failures.push({ name, message: response?.message || "Analysis failed" });
+        } catch (error) {
+          failures.push({ name, message: error?.message || "Analysis failed" });
+        }
+      }
+
+      setBatchProgress({ type: "standard", total: uploadedDatasets.length, current: uploadedDatasets.length, succeeded, failed: failures.length, currentName: "Finished", done: true, failures });
+      setAnalysisMessage(`Batch analysis finished: ${succeeded.toLocaleString()} succeeded, ${failures.length.toLocaleString()} failed out of ${uploadedDatasets.length.toLocaleString()} datasets.`);
+      return;
+    }
+
     if (!selectedDataset) {
       setAnalysisMessage("Please select a dataset first.");
       return;
@@ -494,6 +531,38 @@ export default function Dashboard() {
 
   const handleRunCompleteAnalysis = async () => {
     setCompleteAnalysisMessage("");
+
+    if (analyzeAllSelected) {
+      if (!uploadedDatasets.length) {
+        setCompleteAnalysisMessage("No datasets are available to analyse.");
+        return;
+      }
+      const confirmed = window.confirm(
+        `Run COMPLETE PRODUCT ANALYSIS on ALL ${uploadedDatasets.length.toLocaleString()} datasets?\n\nThis pipeline includes AI analysis, prioritization, strategy/roadmap generation, and can consume significant time and AI resources. Datasets will run sequentially. Continue?`
+      );
+      if (!confirmed) return;
+
+      const failures = [];
+      let succeeded = 0;
+      setBatchProgress({ type: "complete", total: uploadedDatasets.length, current: 0, succeeded: 0, failed: 0, currentName: "Starting…" });
+
+      for (let index = 0; index < uploadedDatasets.length; index += 1) {
+        const dataset = uploadedDatasets[index];
+        const name = dataset.fileName || dataset.dataset_name || `Dataset ${index + 1}`;
+        setBatchProgress({ type: "complete", total: uploadedDatasets.length, current: index + 1, succeeded, failed: failures.length, currentName: name });
+        try {
+          const response = await runCompleteAnalysis(null, dataset);
+          if (response?.success) succeeded += 1;
+          else failures.push({ name, message: response?.message || "Complete analysis failed" });
+        } catch (error) {
+          failures.push({ name, message: error?.message || "Complete analysis failed" });
+        }
+      }
+
+      setBatchProgress({ type: "complete", total: uploadedDatasets.length, current: uploadedDatasets.length, succeeded, failed: failures.length, currentName: "Finished", done: true, failures });
+      setCompleteAnalysisMessage(`Complete batch analysis finished: ${succeeded.toLocaleString()} succeeded, ${failures.length.toLocaleString()} failed out of ${uploadedDatasets.length.toLocaleString()} datasets.`);
+      return;
+    }
 
     if (!selectedDataset) {
       setCompleteAnalysisMessage("Please select a dataset first.");
@@ -1019,9 +1088,10 @@ export default function Dashboard() {
 
 
                 <option value="">
-
                   Select a dataset
-
+                </option>
+                <option value={ALL_DATASETS_KEY}>
+                  Analyze ALL datasets ({uploadedDatasets.length.toLocaleString()})
                 </option>
 
 
@@ -1126,7 +1196,8 @@ export default function Dashboard() {
 
                 analysis.datasetsLoading ||
 
-                !selectedDataset
+                (!selectedDataset && !analyzeAllSelected) ||
+                (batchProgress && !batchProgress.done)
 
               }
 
@@ -1157,7 +1228,8 @@ export default function Dashboard() {
                 analysis.running ||
                 analysis.loading ||
                 analysis.datasetsLoading ||
-                !selectedDataset
+                (!selectedDataset && !analyzeAllSelected) ||
+                (batchProgress && !batchProgress.done)
               }
             >
 
@@ -1170,6 +1242,37 @@ export default function Dashboard() {
 
               
           {/* ------------------------------------------- */}
+
+          {analyzeAllSelected && !analysis.datasetsLoading && (
+            <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+              <strong>Batch mode selected:</strong> {uploadedDatasets.length.toLocaleString()} datasets will be processed one at a time. Batch runs may take a long time; complete product analysis is especially resource-intensive.
+            </div>
+          )}
+
+          {batchProgress && (
+            <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 p-4 dark:border-indigo-900 dark:bg-navy-800">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold">
+                  {batchProgress.done ? "Batch completed" : `Batch progress · ${batchProgress.current.toLocaleString()} / ${batchProgress.total.toLocaleString()}`}
+                </p>
+                <p className="text-xs text-navy-500">{batchProgress.succeeded.toLocaleString()} succeeded · {batchProgress.failed.toLocaleString()} failed</p>
+              </div>
+              <div className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-navy-900">
+                <div className="h-full rounded-full bg-indigo-500 transition-all" style={{ width: `${batchProgress.total ? (batchProgress.current / batchProgress.total) * 100 : 0}%` }} />
+              </div>
+              <p className="mt-2 truncate text-xs text-navy-500">{batchProgress.done ? "Finished processing all datasets." : `Currently processing: ${batchProgress.currentName}`}</p>
+              {batchProgress.done && batchProgress.failures?.length > 0 && (
+                <details className="mt-2 text-xs">
+                  <summary className="cursor-pointer font-medium">View failed datasets ({batchProgress.failures.length})</summary>
+                  <ul className="mt-2 max-h-40 list-disc space-y-1 overflow-y-auto pl-5">
+                    {batchProgress.failures.slice(0, 50).map((failure, index) => <li key={`${failure.name}-${index}`}><strong>{failure.name}:</strong> {failure.message}</li>)}
+                    {batchProgress.failures.length > 50 && <li>Showing first 50 failures.</li>}
+                  </ul>
+                </details>
+              )}
+              {batchProgress.done && <button type="button" className="mt-2 text-xs underline" onClick={() => setBatchProgress(null)}>Dismiss progress</button>}
+            </div>
+          )}
 
           {/* DATASET STATUS */}
 
@@ -1771,637 +1874,43 @@ export default function Dashboard() {
 
 
 
-        {/* --------------------------------------------- */}
-
-        {/* COMPLETE PRODUCT ANALYSIS RESULTS */}
-
-        {/* --------------------------------------------- */}
-
+        {/* COMPLETE ANALYSIS EXECUTIVE SUMMARY */}
         {isCompleteAnalysis && (
-
-          <div className="space-y-6">
-
-            {/* EXECUTIVE SUMMARY */}
-
-            <div className="rounded-xl border border-slate-200 dark:border-navy-700 p-5">
-
-              <div className="flex items-center gap-2 mb-4">
-
-                <Sparkles size={18} className="text-primary-500" />
-
-                <h3 className="font-semibold">
-
-                  Executive Summary
-
-                </h3>
-
-              </div>
-
-              <h4 className="text-lg font-semibold mb-2">
-
-                {executiveSummary.report_title || "Product Analysis Report"}
-
-              </h4>
-
-              <p className="text-sm leading-relaxed text-navy-600 dark:text-navy-300">
-
-                {executiveSummary.executive_summary || "No executive summary available."}
-
-              </p>
-
+          <section className="rounded-xl border border-slate-200 dark:border-navy-700 p-5">
+            <div className="flex items-center gap-2 mb-4">
+              <Sparkles size={18} className="text-primary-500" />
+              <h3 className="font-semibold">Executive Summary</h3>
             </div>
-
-
-            {/* PRODUCT HEALTH */}
-
-            {executiveSummary.product_health && (
-
-              <div className="rounded-xl border border-slate-200 dark:border-navy-700 p-5">
-
-                <h3 className="font-semibold mb-3">
-
-                  Product Health
-
-                </h3>
-
-                <p className="text-sm mb-4">
-
-                  {executiveSummary.product_health.overall_assessment || "No assessment available."}
-
+            <h4 className="text-lg font-semibold mb-2">
+              {executiveSummary.report_title || "Product Analysis Report"}
+            </h4>
+            <p className="text-sm leading-relaxed text-navy-600 dark:text-navy-300">
+              {executiveSummary.executive_summary || executiveSummary.summary || executiveSummary.overview || "The complete analysis did not return an executive summary. Check the analysis run status and backend response."}
+            </p>
+            {executiveSummary.product_health?.overall_assessment && (
+              <div className="mt-4 rounded-lg bg-slate-50 dark:bg-navy-800 p-4">
+                <h4 className="text-sm font-semibold mb-2">Product Health</h4>
+                <p className="text-sm text-navy-600 dark:text-navy-300">
+                  {executiveSummary.product_health.overall_assessment}
                 </p>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-
-                  {[
-                    {
-                      title: "Strengths",
-                      items: executiveSummary.product_health.strengths,
-                    },
-                    {
-                      title: "Weaknesses",
-                      items: executiveSummary.product_health.weaknesses,
-                    },
-                    {
-                      title: "Areas of Concern",
-                      items: executiveSummary.product_health.areas_of_concern,
-                    },
-                  ].map((section) => (
-
-                    <div
-                      key={section.title}
-                      className="rounded-lg bg-slate-50 dark:bg-navy-800 p-3"
-                    >
-
-                      <h4 className="text-sm font-semibold mb-2">
-
-                        {section.title}
-
-                      </h4>
-
-                      <ul className="space-y-2">
-
-                        {(section.items || []).map((item, index) => (
-
-                          <li
-                            key={index}
-                            className="text-sm text-navy-600 dark:text-navy-300"
-                          >
-
-                            • {item}
-
-                          </li>
-
-                        ))}
-
-                      </ul>
-
-                    </div>
-
-                  ))}
-
-                </div>
-
               </div>
-
             )}
-
-
-            {/* CUSTOMER INSIGHTS */}
-
-            {executiveSummary.customer_insights && (
-
-              <div className="rounded-xl border border-slate-200 dark:border-navy-700 p-5">
-
-                <h3 className="font-semibold mb-4">
-
-                  Customer Insights
-
-                </h3>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-
-                  {[
-                    {
-                      title: "Major Pain Points",
-                      items: executiveSummary.customer_insights.major_pain_points,
-                    },
-                    {
-                      title: "Feedback Themes",
-                      items: executiveSummary.customer_insights.feedback_themes,
-                    },
-                    {
-                      title: "Emerging Trends",
-                      items: executiveSummary.customer_insights.emerging_trends,
-                    },
-                  ].map((section) => (
-
-                    <div
-                      key={section.title}
-                      className="rounded-lg bg-slate-50 dark:bg-navy-800 p-3"
-                    >
-
-                      <h4 className="text-sm font-semibold mb-2">
-
-                        {section.title}
-
-                      </h4>
-
-                      <ul className="space-y-2">
-
-                        {(section.items || []).map((item, index) => (
-
-                          <li
-                            key={index}
-                            className="text-sm text-navy-600 dark:text-navy-300"
-                          >
-
-                            • {typeof item === "string" ? item : item.name || item.description || JSON.stringify(item)}
-
-                          </li>
-
-                        ))}
-
-                      </ul>
-
-                    </div>
-
-                  ))}
-
-                </div>
-
-              </div>
-
-            )}
-
-
-            {/* PRIORITIZATION SUMMARY */}
-
-            {prioritizationSummary.total_features !== undefined && (
-
-              <div className="rounded-xl border border-slate-200 dark:border-navy-700 p-5">
-
-                <h3 className="font-semibold mb-4">
-
-                  Feature Prioritization Summary
-
-                </h3>
-
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-
-                  {[
-                    {
-                      label: "Total Features",
-                      value: prioritizationSummary.total_features,
-                    },
-                    {
-                      label: "Critical",
-                      value: prioritizationSummary.critical_features,
-                    },
-                    {
-                      label: "High Priority",
-                      value: prioritizationSummary.high_priority_features,
-                    },
-                    {
-                      label: "Medium Priority",
-                      value: prioritizationSummary.medium_priority_features,
-                    },
-                  ].map((metric) => (
-
-                    <div
-                      key={metric.label}
-                      className="rounded-lg bg-slate-50 dark:bg-navy-800 p-3"
-                    >
-
-                      <p className="text-xs text-navy-500">
-
-                        {metric.label}
-
-                      </p>
-
-                      <p className="text-2xl font-semibold tabular-nums mt-1">
-
-                        {metric.value ?? 0}
-
-                      </p>
-
-                    </div>
-
-                  ))}
-
-                </div>
-
-                {prioritizationSummary.recommended_focus && (
-
-                  <div className="mt-4">
-
-                    <h4 className="text-sm font-semibold mb-1">
-
-                      Recommended Focus
-
-                    </h4>
-
-                    <p className="text-sm text-navy-600 dark:text-navy-300">
-
-                      {prioritizationSummary.recommended_focus}
-
-                    </p>
-
-                  </div>
-
-                )}
-
-              </div>
-
-            )}
-
-
-            {/* PRIORITIZED FEATURES */}
-
-            {prioritizedFeatures.length > 0 && (
-
-              <div className="rounded-xl border border-slate-200 dark:border-navy-700 p-5">
-
-                <h3 className="font-semibold mb-4">
-
-                  Prioritized Features
-
-                </h3>
-
-                <div className="space-y-3">
-
-                  {prioritizedFeatures.map((feature) => (
-
-                    <div
-                      key={feature.feature_id}
-                      className="rounded-lg bg-slate-50 dark:bg-navy-800 p-4"
-                    >
-
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-
-                        <div>
-
-                          <p className="font-medium">
-
-                            #{feature.rank} {feature.feature_name}
-
-                          </p>
-
-                          <p className="text-sm text-navy-500 mt-1">
-
-                            {feature.description}
-
-                          </p>
-
-                        </div>
-
-                        <Badge tone="info">
-
-                          {feature.priority}
-
-                        </Badge>
-
-                      </div>
-
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4">
-
-                        <div>
-
-                          <p className="text-xs text-navy-500">
-
-                            Weighted Score
-
-                          </p>
-
-                          <p className="font-semibold tabular-nums">
-
-                            {feature.score?.weighted_score ?? "N/A"}
-
-                          </p>
-
-                        </div>
-
-                        <div>
-
-                          <p className="text-xs text-navy-500">
-
-                            Customer Impact
-
-                          </p>
-
-                          <p className="font-semibold tabular-nums">
-
-                            {feature.score?.customer_impact ?? "N/A"}
-
-                          </p>
-
-                        </div>
-
-                        <div>
-
-                          <p className="text-xs text-navy-500">
-
-                            Business Value
-
-                          </p>
-
-                          <p className="font-semibold tabular-nums">
-
-                            {feature.score?.business_value ?? "N/A"}
-
-                          </p>
-
-                        </div>
-
-                        <div>
-
-                          <p className="text-xs text-navy-500">
-
-                            Recommended Release
-
-                          </p>
-
-                          <p className="font-semibold">
-
-                            {feature.recommended_release || "N/A"}
-
-                          </p>
-
-                        </div>
-
-                      </div>
-
-                      {feature.rationale && (
-
-                        <p className="text-sm mt-3 text-navy-600 dark:text-navy-300">
-
-                          {feature.rationale}
-
-                        </p>
-
-                      )}
-
-                    </div>
-
-                  ))}
-
-                </div>
-
-              </div>
-
-            )}
-
-
-            {/* ROADMAP */}
-
-            {roadmapResult.milestones?.length > 0 && (
-
-              <div className="rounded-xl border border-slate-200 dark:border-navy-700 p-5">
-
-                <h3 className="font-semibold mb-2">
-
-                  Recommended Product Roadmap
-
-                </h3>
-
-                <h4 className="text-sm font-medium mb-2">
-
-                  {roadmapResult.roadmap_title}
-
-                </h4>
-
-                <p className="text-sm text-navy-600 dark:text-navy-300 mb-4">
-
-                  {roadmapResult.overall_objective}
-
-                </p>
-
-                <div className="space-y-4">
-
-                  {roadmapResult.milestones.map((milestone) => (
-
-                    <div
-                      key={milestone.milestone_id}
-                      className="border-l-2 border-primary-500 pl-4 py-1"
-                    >
-
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-
-                        <h4 className="font-semibold">
-
-                          {milestone.name}
-
-                        </h4>
-
-                        <Badge tone="info">
-
-                          Week {milestone.start_week} – {milestone.end_week}
-
-                        </Badge>
-
-                      </div>
-
-                      <p className="text-sm mt-2 text-navy-600 dark:text-navy-300">
-
-                        {milestone.objective}
-
-                      </p>
-
-                      {milestone.rationale && (
-
-                        <p className="text-sm mt-2">
-
-                          {milestone.rationale}
-
-                        </p>
-
-                      )}
-
-                      {milestone.feature_ids?.length > 0 && (
-
-                        <div className="mt-3">
-
-                          <p className="text-xs font-semibold mb-1">
-
-                            Included Features
-
-                          </p>
-
-                          <div className="flex flex-wrap gap-2">
-
-                            {milestone.feature_ids.map((featureId) => (
-
-                              <Badge key={featureId} tone="neutral">
-
-                                {featureId}
-
-                              </Badge>
-
-                            ))}
-
-                          </div>
-
-                        </div>
-
-                      )}
-
-                      {milestone.success_metrics?.length > 0 && (
-
-                        <div className="mt-3">
-
-                          <p className="text-xs font-semibold mb-1">
-
-                            Success Metrics
-
-                          </p>
-
-                          <ul className="list-disc list-inside text-sm space-y-1">
-
-                            {milestone.success_metrics.map((metric, index) => (
-
-                              <li key={index}>
-
-                                {metric}
-
-                              </li>
-
-                            ))}
-
-                          </ul>
-
-                        </div>
-
-                      )}
-
-                    </div>
-
-                  ))}
-
-                </div>
-
-              </div>
-
-            )}
-
-
-            {/* STRATEGIC RECOMMENDATIONS */}
-
-            {executiveSummary.strategic_recommendations?.length > 0 && (
-
-              <div className="rounded-xl border border-slate-200 dark:border-navy-700 p-5">
-
-                <h3 className="font-semibold mb-4">
-
-                  Strategic Recommendations
-
-                </h3>
-
-                <div className="space-y-3">
-
-                  {executiveSummary.strategic_recommendations.map((item, index) => (
-
-                    <div
-                      key={index}
-                      className="rounded-lg bg-slate-50 dark:bg-navy-800 p-3"
-                    >
-
-                      <div className="flex flex-wrap justify-between gap-2">
-
-                        <p className="font-medium">
-
-                          {item.recommendation}
-
-                        </p>
-
-                        <Badge tone="info">
-
-                          {item.priority}
-
-                        </Badge>
-
-                      </div>
-
-                      <p className="text-sm mt-2 text-navy-600 dark:text-navy-300">
-
-                        {item.business_impact}
-
-                      </p>
-
-                      {item.rationale && (
-
-                        <p className="text-sm mt-2">
-
-                          {item.rationale}
-
-                        </p>
-
-                      )}
-
-                    </div>
-
-                  ))}
-
-                </div>
-
-              </div>
-
-            )}
-
-
-            {/* NEXT ACTIONS */}
-
             {executiveSummary.next_actions?.length > 0 && (
-
-              <div className="rounded-xl border border-slate-200 dark:border-navy-700 p-5">
-
-                <h3 className="font-semibold mb-3">
-
-                  Recommended Next Actions
-
-                </h3>
-
-                <ul className="list-disc list-inside space-y-2">
-
+              <div className="mt-4">
+                <h4 className="text-sm font-semibold mb-2">Recommended Next Actions</h4>
+                <ul className="list-disc list-inside space-y-1 text-sm text-navy-600 dark:text-navy-300">
                   {executiveSummary.next_actions.map((action, index) => (
-
-                    <li
-                      key={index}
-                      className="text-sm text-navy-600 dark:text-navy-300"
-                    >
-
-                      {action}
-
-                    </li>
-
+                    <li key={index}>{typeof action === "string" ? action : action.action || action.description || JSON.stringify(action)}</li>
                   ))}
-
                 </ul>
-
               </div>
-
             )}
-
-          </div>
-
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Link to="/prioritization" className="btn-outline">View Feature Prioritization</Link>
+              <Link to="/roadmap" className="btn-outline">View Product Roadmap</Link>
+              <Link to="/strategy-report" className="btn-outline">View Strategy Report</Link>
+            </div>
+          </section>
         )}
 
         {/* --------------------------------------------- */}

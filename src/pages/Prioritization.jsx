@@ -14,7 +14,7 @@ const EMPTY = { name: '', theme: '', reach: '', impact: 1, confidence: 0.8, effo
 const IMPACT_LABEL = { 3: 'Massive (3)', 2: 'High (2)', 1: 'Medium (1)', 0.5: 'Low (0.5)', 0.25: 'Minimal (0.25)' };
 
 export default function Prioritization() {
-  const { raw, derived, loading, error, refresh } = useAppData();
+  const { raw, derived, loading, error, refresh, analysis } = useAppData();
   const [search, setSearch] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('');
   const [sortDir, setSortDir] = useState('desc');
@@ -22,6 +22,17 @@ export default function Prioritization() {
   const [confirmDel, setConfirmDel] = useState(null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState(null);
+
+  // AI recommendations from the most recent Complete Product Analysis.
+  // These are intentionally displayed separately from the manual RICE feature collection.
+  const latestRun = analysis?.latest || {};
+  const completeResult = latestRun.complete_analysis || latestRun;
+  const aiPrioritization = completeResult.prioritization || latestRun.prioritization || {};
+  const aiPrioritizationResult = aiPrioritization.result || aiPrioritization;
+  const aiFeatures = Array.isArray(aiPrioritizationResult.prioritized_features)
+    ? aiPrioritizationResult.prioritized_features
+    : [];
+  const aiSummary = aiPrioritizationResult.summary || {};
 
   const rows = useMemo(() => {
     if (!derived) return [];
@@ -76,6 +87,44 @@ export default function Prioritization() {
         <Button onClick={() => setModal({ mode: 'create' })}><Plus size={16} />Add feature</Button>
       </div>
 
+      {aiFeatures.length > 0 && (
+        <section className="card overflow-hidden">
+          <div className="border-b border-slate-200 p-4 dark:border-navy-700">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold">AI Feature Prioritization</h2>
+                <p className="mt-1 text-sm text-navy-500">Ranked recommendations from the latest Complete Product Analysis. These are AI weighted scores, not the manual RICE scores below.</p>
+              </div>
+              <Badge tone="info">{aiFeatures.length} recommendations</Badge>
+            </div>
+            {aiSummary.recommended_focus && (
+              <div className="mt-3 rounded-lg bg-indigo-50 p-3 text-sm dark:bg-indigo-500/10">
+                <strong>Recommended focus:</strong> {aiSummary.recommended_focus}
+              </div>
+            )}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-navy-500 dark:bg-navy-900/40">
+                <tr>{['Rank','Feature','Priority','Release','AI Score','Rationale'].map((h) => <th key={h} className="px-4 py-3 font-semibold">{h}</th>)}</tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-navy-700">
+                {aiFeatures.map((f, i) => (
+                  <tr key={f.feature_id || i}>
+                    <td className="px-4 py-3 font-semibold">#{f.rank ?? i + 1}</td>
+                    <td className="px-4 py-3"><p className="font-medium">{f.feature_name || f.name || f.feature_id}</p><p className="text-xs text-navy-500">{f.description}</p></td>
+                    <td className="px-4 py-3 whitespace-nowrap"><Badge tone={(String(f.priority || '').includes('Critical') || String(f.priority || '').includes('P0')) ? 'high' : (String(f.priority || '').includes('High') || String(f.priority || '').includes('P1')) ? 'high' : 'medium'}>{f.priority || 'Unclassified'}</Badge></td>
+                    <td className="px-4 py-3 whitespace-nowrap">{f.recommended_release || '—'}</td>
+                    <td className="px-4 py-3 font-semibold tabular-nums">{f.score?.weighted_score ?? '—'}</td>
+                    <td className="px-4 py-3 min-w-[260px]"><p>{f.rationale || f.business_justification || '—'}</p></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       <div className="card overflow-hidden">
         {rows.length === 0 ? (
           <EmptyState title={raw.features.length ? 'No features match' : 'No features yet'} description={raw.features.length ? 'Adjust your filters.' : 'Add a feature to start scoring.'} action={!raw.features.length && <Button onClick={() => setModal({ mode: 'create' })}>Add feature</Button>} />
@@ -85,7 +134,7 @@ export default function Prioritization() {
               <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-navy-500 dark:bg-navy-900/40">
                 <tr>
                   {['Feature', 'Theme', 'Reach', 'Impact', 'Confidence', 'Effort', 'RICE Score', 'Priority', 'Status', 'Actions'].map((h) => (
-                    <th key={h} className="whitespace-nowrap px-4 py-3 font-semibold">{h}</th>
+                    <th key={h} className={`whitespace-nowrap px-4 py-3 font-semibold ${h === 'Actions' ? 'sticky right-0 z-20 bg-slate-50 shadow-[-8px_0_12px_-8px_rgba(0,0,0,0.25)] dark:bg-navy-900' : ''}`}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -108,7 +157,7 @@ export default function Prioritization() {
                         {STATUSES.map((s) => <option key={s}>{s}</option>)}
                       </select>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className={`sticky right-0 z-10 px-4 py-3 shadow-[-8px_0_12px_-8px_rgba(0,0,0,0.2)] ${f.priority === 'High' ? 'bg-rose-50 dark:bg-navy-800' : 'bg-white dark:bg-navy-800'}`}>
                       <div className="flex gap-1">
                         <button className="btn-ghost p-1.5" onClick={() => setModal({ mode: 'edit', feature: f })} aria-label={`Edit ${f.name}`}><Pencil size={15} /></button>
                         <button className="btn-ghost p-1.5 hover:text-rose-600" onClick={() => setConfirmDel(f)} aria-label={`Delete ${f.name}`}><Trash2 size={15} /></button>

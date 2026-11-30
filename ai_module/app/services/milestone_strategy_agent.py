@@ -185,6 +185,78 @@ def _parse_json_output(crew_result: Any) -> dict[str, Any]:
 
 
 # =========================================================
+# OUTPUT NORMALIZATION
+# =========================================================
+
+def _normalize_prioritization_insights(value: Any) -> list[str]:
+    """
+    Gemini sometimes returns prioritization_insights as an object
+    instead of the schema-required list[str]. Convert either shape
+    into a safe, readable list of strings.
+    """
+
+    if value is None:
+        return []
+
+    if isinstance(value, list):
+        normalized = []
+        for item in value:
+            if isinstance(item, str):
+                cleaned = item.strip()
+                if cleaned:
+                    normalized.append(cleaned)
+            elif isinstance(item, dict):
+                normalized.extend(
+                    _normalize_prioritization_insights(item)
+                )
+            else:
+                cleaned = str(item).strip()
+                if cleaned:
+                    normalized.append(cleaned)
+        return normalized
+
+    if isinstance(value, dict):
+        normalized = []
+        for key, item in value.items():
+            key_label = str(key).replace("_", " ").strip().capitalize()
+
+            if item is None or item == "":
+                continue
+
+            if isinstance(item, (list, dict)):
+                nested = _normalize_prioritization_insights(item)
+                normalized.extend(
+                    f"{key_label}: {entry}" for entry in nested
+                )
+            else:
+                normalized.append(f"{key_label}: {item}")
+        return normalized
+
+    if isinstance(value, str):
+        cleaned = value.strip()
+        return [cleaned] if cleaned else []
+
+    return [str(value)]
+
+
+def _normalize_executive_summary_output(
+    result: dict[str, Any],
+) -> dict[str, Any]:
+    """
+    Normalize common Gemini response-shape deviations before Pydantic
+    validation. Does not change the expected schema.
+    """
+
+    result = dict(result)
+    result["prioritization_insights"] = (
+        _normalize_prioritization_insights(
+            result.get("prioritization_insights")
+        )
+    )
+    return result
+
+
+# =========================================================
 # FEATURE REFERENCE VALIDATION
 # =========================================================
 
@@ -630,6 +702,8 @@ Critical, High, Medium, or Low.
     )
 
     try:
+        result = _normalize_executive_summary_output(result)
+
         validated_result = ExecutiveSummaryResult.model_validate(
             result
         )
