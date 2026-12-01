@@ -287,6 +287,33 @@ def _generate_roadmap_from_approved_prd(prd, uid, db):
         if not milestones:
             raise ValueError("The AI returned no roadmap milestones.")
 
+        # PRD-based roadmaps must be implementation-ready, not milestone-only.
+        for milestone_index, milestone in enumerate(milestones, start=1):
+            tasks = milestone.get("tasks") or []
+            if not tasks:
+                raise ValueError(
+                    f"Milestone {milestone_index} has no implementation tasks. "
+                    "The AI must return detailed tasks for approved PRDs."
+                )
+            for task_index, task in enumerate(tasks, start=1):
+                task.setdefault("task_id", f"milestone-{milestone_index}-task-{task_index}")
+                task.setdefault("title", f"Implementation task {task_index}")
+                task.setdefault("description", "")
+                task.setdefault("subtasks", [])
+                task.setdefault("deliverables", [])
+                task.setdefault("acceptance_criteria", [])
+                task.setdefault("dependencies", [])
+                task.setdefault("owner_role", None)
+                task.setdefault("estimated_days", None)
+                if not task.get("subtasks"):
+                    task["subtasks"] = [task.get("description") or task["title"]]
+                if not task.get("deliverables"):
+                    task["deliverables"] = [task["title"]]
+                if not task.get("acceptance_criteria"):
+                    task["acceptance_criteria"] = [
+                        f"{task['title']} is implemented and verified against the PRD requirements."
+                    ]
+
         base_date = datetime.now(timezone.utc).date()
         created_items = []
         for index, milestone in enumerate(milestones, start=1):
@@ -314,6 +341,11 @@ def _generate_roadmap_from_approved_prd(prd, uid, db):
                 "dependencies": milestone.get("dependencies") or [],
                 "successMetrics": milestone.get("success_metrics") or [],
                 "risks": milestone.get("risks") or [],
+                "deliverables": milestone.get("deliverables") or [],
+                "acceptanceCriteria": milestone.get("acceptance_criteria") or [],
+                "tasks": milestone.get("tasks") or [],
+                "prdTitle": prd.get("title", ""),
+                "prdVersion": prd.get("version", "1.0"),
                 "generatedByAI": True,
                 "generationSource": "approved_prd",
                 "createdAt": now_iso(),
@@ -480,7 +512,7 @@ def update(
 
 
 @router.post("/{prd_id}/generate-roadmap")
-def generate_roadmap_for_prd(prd_id: str, request: Request):
+def generate_roadmap_for_prd(prd_id: str, request: Request, force: bool = False):
     """Retry roadmap generation for an approved PRD."""
     uid = _user_id(request)
     if not uid:
@@ -492,6 +524,17 @@ def generate_roadmap_for_prd(prd_id: str, request: Request):
         return _error_response("PRD not found.", 404)
     if prd.get("status") != "Approved":
         return _error_response("Only approved PRDs can generate roadmaps.")
+
+    if force:
+        # Explicit regeneration replaces the old PRD roadmap records.
+        db["roadmap"].delete_many({
+            "userId": uid, "prdId": prd_id, "generatedByAI": True,
+        })
+        db["prds"].update_one(
+            {"id": prd_id, "userId": uid},
+            {"$set": {"roadmapGeneration": {"status": "pending", "forceRegeneratedAt": now_iso()}}},
+        )
+        prd["roadmapGeneration"] = {"status": "pending"}
 
     result = _generate_roadmap_from_approved_prd(prd, uid, db)
     if result.get("status") == "failed":
