@@ -257,6 +257,15 @@ def _build_strategy_context(
         for candidate in candidates
     ]
 
+    prioritization_result = {}
+    if isinstance(prioritization, dict):
+        prioritization_result = prioritization.get("result", {})
+    if not isinstance(prioritization_result, dict):
+        prioritization_result = {}
+    prioritized_features = prioritization_result.get("prioritized_features", [])
+    if not isinstance(prioritized_features, list):
+        prioritized_features = []
+
     return {
         "product_name": request.product_name,
         "product_context": request.product_context,
@@ -266,6 +275,14 @@ def _build_strategy_context(
         "feature_candidates": candidate_data,
         "analysis": analysis,
         "prioritization": prioritization,
+        "prioritized_features": prioritized_features,
+        "roadmap_generation_guidance": {
+            "detail_level": "implementation_ready",
+            "include_tasks": True,
+            "include_subtasks": True,
+            "include_deliverables": True,
+            "include_acceptance_criteria": True,
+        },
     }
 
 

@@ -524,6 +524,18 @@ Requirements:
 11. Do not assign the same feature to multiple milestones.
 12. Do not include a feature in both milestones and unassigned_features.
 13. Keep the roadmap practical and consistent with the available resources.
+14. Make the roadmap implementation-ready, not just a list of broad strategic themes.
+15. Detect whether context.source is \"approved_prd\". For approved PRDs, use the PRD as the primary source and create 3-7 implementation milestones covering the full scope.
+16. For approved PRDs, EACH milestone MUST contain 3-6 concrete tasks. Do not return empty tasks arrays. Split work across discovery/design, architecture, implementation, integration, testing, deployment, and documentation as applicable; do not force irrelevant phases.
+17. Each task must have a unique task_id, specific title, detailed implementation description, and 2-5 actionable subtasks.
+18. Each task must include tangible deliverables and at least 2 testable acceptance_criteria.
+19. Add owner_role and estimated_days when reasonable; otherwise use null. Estimate effort as planning guidance, not a promise.
+20. Task dependencies must refer to task IDs or milestone IDs that actually exist. Respect dependency order and avoid circular dependencies.
+21. Include feature IDs only if they were supplied. For PRD tasks without feature IDs, map them to named PRD requirements/sections in the description.
+22. Use CSV-derived themes, pain points, trends, mention counts and feedback evidence only when present. Distinguish observed evidence from recommendations.
+23. Do not invent exact customer counts, percentages, dates, staffing levels, or delivery commitments absent from context.
+24. Avoid generic filler tasks. Every task must be specific to the product context, PRD requirements, and assigned features.
+25. For approved PRDs, ensure the roadmap is detailed enough that a development team can begin work without needing to turn vague milestone labels into tasks themselves.
 
 Return only a valid JSON object.
 
@@ -550,8 +562,13 @@ Each milestone must contain:
 - dependencies
 - success_metrics
 - risks
+- tasks (each with task_id, title, description, subtasks, deliverables,
+  acceptance_criteria, dependencies, owner_role, estimated_days)
+- deliverables
+- acceptance_criteria
 
-Use empty arrays when no supported items are available.
+Use empty arrays when no supported items are available. For each milestone,
+include actionable tasks with concrete outputs and testable acceptance criteria.
 Do not add fields outside this structure.
 """
 
@@ -559,7 +576,10 @@ Do not add fields outside this structure.
 A valid JSON object matching RoadmapRecommendationResult.
 
 The response must contain a roadmap with at least one milestone.
-All feature references must use IDs supplied in the context.
+For approved PRD contexts, every milestone must contain 3-6 detailed tasks;
+each task must have subtasks, deliverables, at least two acceptance criteria,
+dependencies, owner_role, and estimated_days (nullable). All feature references
+must use IDs supplied in context. Return complete JSON, never a prose summary.
 """
 
     result = _run_strategy_task(
