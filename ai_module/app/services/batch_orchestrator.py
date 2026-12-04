@@ -2,8 +2,8 @@
 """Batch execution and deterministic aggregation for large feedback datasets.
 
 The existing four-agent pipeline accepts at most 500 records per invocation.
-This module splits larger datasets into smaller batches, invokes that unchanged
-pipeline sequentially, and merges its outputs.
+This module splits larger datasets into smaller batches, runs independent
+batches concurrently, and merges outputs in deterministic input order.
 
 Cross-batch matching is exact after case and whitespace normalization.
 Semantically similar labels with different names remain separate.
@@ -12,14 +12,27 @@ Semantically similar labels with different names remain separate.
 from __future__ import annotations
 
 import logging
+import os
 import re
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
 from typing import Any, Callable
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_BATCH_SIZE = 200
+DEFAULT_BATCH_SIZE = 500
 MAX_TOTAL_FEEDBACK_RECORDS = 10_000
+DEFAULT_BATCH_CONCURRENCY = 3
+MAX_BATCH_CONCURRENCY = 4
+
+def _batch_concurrency() -> int:
+    """Read a safe, bounded concurrency setting from the environment."""
+    try:
+        value = int(os.getenv("ANALYSIS_BATCH_CONCURRENCY", DEFAULT_BATCH_CONCURRENCY))
+    except (TypeError, ValueError):
+        value = DEFAULT_BATCH_CONCURRENCY
+    return max(1, min(value, MAX_BATCH_CONCURRENCY))
 
 AGENT_KEYS = (
     "themes",
@@ -799,65 +812,84 @@ def run_batched_analyses(
         batch_size,
     )
 
-    responses = []
+    # Run independent batches concurrently. Each batch still executes the
+    # four dependent agents in their original order inside run_all_analyses().
+    # A fresh copied context is required per worker so ContextVar-based
+    # token tracking remains attached to the current analysis request.
+    responses_by_index: dict[int, dict] = {}
+    concurrency = min(_batch_concurrency(), len(batches))
 
-    for index, batch in enumerate(batches, start=1):
+    def _run_one(index: int, batch: list[dict]) -> tuple[int, dict]:
         logger.info(
             "Running analysis batch %d/%d (%d records).",
-            index,
+            index + 1,
             len(batches),
             len(batch),
         )
-
         try:
             response = single_batch_runner(batch)
-
             if not isinstance(response, dict):
                 raise RuntimeError(
                     "The single-batch pipeline returned an invalid response."
                 )
 
             response = dict(response)
-
             response["_feedback_ids"] = [
-                record["feedback_id"]
-                for record in batch
+                record["feedback_id"] for record in batch
             ]
-
-            responses.append(response)
+            return index, response
 
         except Exception as exc:
-            # Continue so successful batches are not discarded.
             logger.exception(
                 "Analysis batch %d/%d failed.",
-                index,
+                index + 1,
                 len(batches),
             )
-
-            responses.append({
+            return index, {
                 "success": False,
                 "status": "failed",
                 "total_feedback_analyzed": len(batch),
-                "agent_status": {
-                    key: "failed"
-                    for key in AGENT_KEYS
-                },
+                "agent_status": {key: "failed" for key in AGENT_KEYS},
                 "errors": {
                     key: f"Batch execution failed: {exc}"
                     for key in AGENT_KEYS
                 },
-                "results": {
-                    key: None
-                    for key in AGENT_KEYS
-                },
+                "results": {key: None for key in AGENT_KEYS},
                 "token_usage": {},
                 "execution_order": [],
                 "data_flow": {},
                 "_feedback_ids": [
-                    record["feedback_id"]
-                    for record in batch
+                    record["feedback_id"] for record in batch
                 ],
-            })
+            }
+
+    logger.info(
+        "Executing %d batches with max concurrency %d.",
+        len(batches),
+        concurrency,
+    )
+
+    with ThreadPoolExecutor(
+        max_workers=concurrency,
+        thread_name_prefix="feedback-analysis",
+    ) as executor:
+        futures = []
+        for index, batch in enumerate(batches):
+            # copy_context() cannot be entered concurrently more than once.
+            context = copy_context()
+            futures.append(
+                executor.submit(context.run, _run_one, index, batch)
+            )
+
+        for future in as_completed(futures):
+            index, response = future.result()
+            responses_by_index[index] = response
+
+    # Preserve deterministic batch order for the existing aggregation logic.
+    responses = [
+        responses_by_index[index]
+        for index in range(len(batches))
+    ]
 
     response = _aggregate_batch_responses(
         records,

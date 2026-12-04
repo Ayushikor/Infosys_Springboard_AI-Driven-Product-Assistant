@@ -26,6 +26,22 @@ COLLECTION_LIMIT = 1000
 
 ARTIFACT_COLLECTION = "chat_artifacts"
 
+
+def clear_user_chat_history(db, user_id: str):
+    """Delete every chat record for one user, including legacy messages.
+
+    Workspace reset should call this helper instead of deleting only records
+    that contain a workspaceId. Older chat documents may not have that field;
+    leaving them behind allows the legacy migration to recreate conversations.
+    This intentionally clears chat history across all workspaces for this user.
+    """
+    if not user_id:
+        return
+
+    db["chat_messages"].delete_many({"userId": user_id})
+    db["chat_conversations"].delete_many({"userId": user_id})
+    db[ARTIFACT_COLLECTION].delete_many({"userId": user_id})
+
 SUPPORTED_ARTIFACT_TYPES = {
 
     "prd": "prd",
@@ -1692,7 +1708,5 @@ def clear(request: Request):
     if not user_id:
         return _error_response("Not authenticated.", 401)
     db = get_db()
-    db["chat_messages"].delete_many({"userId": user_id})
-    db["chat_conversations"].delete_many({"userId": user_id})
-    db[ARTIFACT_COLLECTION].delete_many({"userId": user_id})
+    clear_user_chat_history(db, user_id)
     return ok([], "All conversations cleared")

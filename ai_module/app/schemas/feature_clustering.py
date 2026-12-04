@@ -87,8 +87,7 @@ class FeatureClusteringRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     feedback: list[FeatureFeedbackItem] = Field(
-        ...,
-        min_length=1,
+        default_factory=list,
         max_length=500,
     )
 

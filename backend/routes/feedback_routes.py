@@ -8,7 +8,7 @@ from fastapi import APIRouter, Request, Body
 
 from fastapi.responses import JSONResponse
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 from db import get_db
 
@@ -54,12 +54,14 @@ def analyze_feedback(feedback_id: str, request: Request):
 
     # 2. Find feedback belonging to the logged-in user.
 
+    workspace_id = _active_workspace_id(uid)
+    if not workspace_id:
+        return _error_response("No active workspace found.", status=404)
+
     feedback = get_db()["feedback"].find_one({
-
         "id": feedback_id,
-
         "userId": uid,
-
+        "workspaceId": workspace_id,
     })
 
     if not feedback:
@@ -170,6 +172,21 @@ def _user_id(request: Request):
 
     return request.session.get("user_id")
 
+
+def _active_workspace_id(user_id: str):
+    """Return the authenticated user's active, owned workspace ID."""
+    db = get_db()
+    state = db["user_state"].find_one({"userId": user_id}) or {}
+    workspace_id = state.get("activeWorkspaceId")
+    if not workspace_id:
+        return None
+
+    workspace = db["workspaces"].find_one({
+        "id": workspace_id,
+        "userId": user_id,
+    })
+    return workspace_id if workspace else None
+
 def _error_response(message: str, status: int = 400, data=None):
 
     """Return an error in the existing frontend response format."""
@@ -200,6 +217,7 @@ def _create_import_notification(
     added: int,
     skipped: int,
     import_id: str,
+    workspace_id: str | None = None,
 ):
     """Create a dataset-import notification without affecting the import."""
 
@@ -207,6 +225,7 @@ def _create_import_notification(
         notification = {
             "id": generate_id("ntf-"),
             "userId": user_id,
+            "workspaceId": workspace_id,
             "title": "Dataset Imported Successfully",
             "message": (
                 f"{file_name} was imported successfully. "
@@ -248,14 +267,14 @@ def get_all(request: Request):
 
         return _error_response("Not authenticated.", status=401)
 
+    workspace_id = _active_workspace_id(uid)
+    if not workspace_id:
+        return _error_response("No active workspace found.", status=404)
+
     items = mongo_docs_to_list(
-
         get_db()["feedback"]
-
-        .find({"userId": uid})
-
+        .find({"userId": uid, "workspaceId": workspace_id})
         .sort("createdAt", -1)
-
     )
 
     return ok(items)
@@ -284,9 +303,13 @@ def create(
 
         return _error_response(error)
 
-    record["id"] = generate_id("fb-")
+    workspace_id = _active_workspace_id(uid)
+    if not workspace_id:
+        return _error_response("No active workspace found.", status=404)
 
+    record["id"] = generate_id("fb-")
     record["userId"] = uid
+    record["workspaceId"] = workspace_id
 
     db = get_db()
 
@@ -329,12 +352,16 @@ def update(
         return _error_response("Not authenticated.", status=401)
 
     db = get_db()
+    workspace_id = _active_workspace_id(uid)
+    if not workspace_id:
+        return _error_response("No active workspace found.", status=404)
 
     existing = db["feedback"].find_one({
 
         "id": feedback_id,
 
         "userId": uid,
+        "workspaceId": workspace_id,
 
     })
 
@@ -365,6 +392,7 @@ def update(
             "id": feedback_id,
 
             "userId": uid,
+        "workspaceId": workspace_id,
 
         },
 
@@ -377,6 +405,7 @@ def update(
         "id": feedback_id,
 
         "userId": uid,
+        "workspaceId": workspace_id,
 
     })
 
@@ -415,12 +444,16 @@ def remove(
         return _error_response("Not authenticated.", status=401)
 
     db = get_db()
+    workspace_id = _active_workspace_id(uid)
+    if not workspace_id:
+        return _error_response("No active workspace found.", status=404)
 
     target = db["feedback"].find_one({
 
         "id": feedback_id,
 
         "userId": uid,
+        "workspaceId": workspace_id,
 
     })
 
@@ -439,6 +472,7 @@ def remove(
         "id": feedback_id,
 
         "userId": uid,
+        "workspaceId": workspace_id,
 
     })
 
@@ -459,150 +493,154 @@ def remove(
     )
 
 @router.post("/import")
-
-def import_many(
-
-    request: Request,
-
-    body: dict = Body(default={}),
-
-):
-
-    """Import multiple feedback records as a tracked dataset."""
-
+def import_many(request: Request, body: dict = Body(default={})):
+    """Import feedback records into the authenticated user's active workspace."""
     uid = _user_id(request)
-
     if not uid:
-
         return _error_response("Not authenticated.", status=401)
 
     records = body.get("records", [])
-
     if not isinstance(records, list):
-
         return _error_response("records must be an array.", status=400)
-
     if not records:
-
         return _error_response("No records were provided for import.", status=400)
 
     db = get_db()
+    workspace_id = _active_workspace_id(uid)
+    if not workspace_id:
+        return _error_response("No active workspace found.", status=404)
 
     feedback_collection = db["feedback"]
-
-    # One ID identifies this entire upload, so the datasets endpoint can group it.
-
     import_id = generate_id("imp-")
-
     file_name = str(body.get("fileName") or "Uploaded dataset").strip()
-
-    imported_at = now_iso()
+    imported_at = datetime.now(timezone.utc).isoformat()
 
     existing_ids = {
-
         str(doc["id"])
-
         for doc in feedback_collection.find(
-
-            {"userId": uid},
-
+            {"userId": uid, "workspaceId": workspace_id},
             {"id": 1},
-
         )
-
         if doc.get("id")
-
     }
 
     added = 0
-
     skipped = 0
 
     for raw in records:
-
         if not isinstance(raw, dict):
-
             skipped += 1
-
             continue
 
-        record, error = normalize_feedback(raw)
+        # Accept the CSV field names used by Stratov's upload template.
+        normalized_input = dict(raw)
+        if not normalized_input.get("message"):
+            normalized_input["message"] = (
+                normalized_input.get("raw_text")
+                or normalized_input.get("feedback")
+                or normalized_input.get("text")
+                or ""
+            )
+        if not normalized_input.get("title"):
+            normalized_input["title"] = (
+                normalized_input.get("subject")
+                or normalized_input.get("message")
+                or "Customer feedback"
+            )
 
+        record, error = normalize_feedback(normalized_input)
         if error:
-
             skipped += 1
-
             continue
 
         record_id = str(raw.get("id") or generate_id("fb-"))
-
         if record_id in existing_ids:
-
             skipped += 1
-
             continue
 
+        # Normalize date/date-only CSV values to a timezone-aware UTC ISO string.
+        raw_date = (
+            raw.get("createdAt")
+            or raw.get("date")
+            or raw.get("timestamp")
+        )
+        try:
+            if isinstance(raw_date, datetime):
+                parsed_date = raw_date
+            elif raw_date:
+                date_text = str(raw_date).strip()
+                try:
+                    parsed_date = datetime.fromisoformat(
+                        date_text.replace("Z", "+00:00")
+                    )
+                except ValueError:
+                    # Also accept common date-only formats from CSV exports.
+                    parsed_date = None
+                    for date_format in ("%Y-%m-%d", "%d-%m-%Y", "%m/%d/%Y"):
+                        try:
+                            parsed_date = datetime.strptime(date_text, date_format)
+                            break
+                        except ValueError:
+                            continue
+                    if parsed_date is None:
+                        raise ValueError(f"Unsupported date value: {date_text}")
+            else:
+                parsed_date = datetime.now(timezone.utc)
+
+            if parsed_date.tzinfo is None:
+                parsed_date = parsed_date.replace(tzinfo=timezone.utc)
+            created_at = parsed_date.astimezone(timezone.utc).isoformat()
+        except (TypeError, ValueError):
+            # Invalid/missing CSV dates should not make otherwise valid feedback unusable.
+            created_at = imported_at
+
         record["id"] = record_id
-
         record["userId"] = uid
+        record["workspaceId"] = workspace_id
+        record["createdAt"] = created_at
+        record["date"] = str(raw.get("date") or raw.get("createdAt") or "").strip()
+        record["sentiment"] = str(raw.get("sentiment") or record.get("sentiment") or "neutral").lower()
+        try:
+            record["votes"] = int(raw.get("votes") or 0)
+        except (TypeError, ValueError):
+            record["votes"] = 0
 
-        # Required metadata for GET /datasets to identify this upload.
-
+        # Dataset tracking metadata used by GET /datasets.
         record["import_id"] = import_id
-
         record["import_filename"] = file_name
-
         record["importedAt"] = imported_at
 
         feedback_collection.insert_one(record)
-
         existing_ids.add(record_id)
-
         added += 1
 
     if added == 0:
-
         return _error_response(
-
             "No new valid feedback records were imported.",
-
             status=400,
-
             data={"added": 0, "skipped": skipped},
-
         )
 
     _log_activity(uid, f"Imported {added} record(s) from {file_name}")
-
-    # Notify the user after a successful import.
     _create_import_notification(
         user_id=uid,
         file_name=file_name,
         added=added,
         skipped=skipped,
         import_id=import_id,
+        workspace_id=workspace_id,
     )
 
     return ok(
-
         {
-
             "added": added,
-
             "skipped": skipped,
-
             "import_id": import_id,
-
             "fileName": file_name,
-
             "recordCount": added,
-
             "importedAt": imported_at,
-
         },
-
         f"Successfully imported {added} record(s).",
-
     )
 
 @router.post("/pain-points/identify")
@@ -684,8 +722,11 @@ def identify_pain_points(
     # 3. Fetch feedback belonging to the logged-in user.
 
     db = get_db()
+    workspace_id = _active_workspace_id(uid)
+    if not workspace_id:
+        return _error_response("No active workspace found.", status=404)
 
-    query = {"userId": uid}
+    query = {"userId": uid, "workspaceId": workspace_id}
 
     if feedback_ids is not None:
 
@@ -898,8 +939,11 @@ def cluster_features(
             )
 
     db = get_db()
+    workspace_id = _active_workspace_id(uid)
+    if not workspace_id:
+        return _error_response("No active workspace found.", status=404)
 
-    query = {"userId": uid}
+    query = {"userId": uid, "workspaceId": workspace_id}
 
     if feedback_ids is not None:
 
@@ -1100,8 +1144,11 @@ def analyze_trends(
             )
 
     db = get_db()
+    workspace_id = _active_workspace_id(uid)
+    if not workspace_id:
+        return _error_response("No active workspace found.", status=404)
 
-    query = {"userId": uid}
+    query = {"userId": uid, "workspaceId": workspace_id}
 
     if feedback_ids is not None:
 
@@ -1307,6 +1354,10 @@ def get_uploaded_datasets(request: Request):
 
         return _error_response("Not authenticated.", status=401)
 
+    workspace_id = _active_workspace_id(uid)
+    if not workspace_id:
+        return _error_response("No active workspace found.", status=404)
+
     collection = get_db()["feedback"]
 
     imported_pipeline = [
@@ -1316,7 +1367,7 @@ def get_uploaded_datasets(request: Request):
             "$match": {
 
                 "userId": uid,
-
+                "workspaceId": workspace_id,
                 "import_id": {"$exists": True, "$nin": [None, ""]},
 
             }
@@ -1368,7 +1419,7 @@ def get_uploaded_datasets(request: Request):
             "$match": {
 
                 "userId": uid,
-
+                "workspaceId": workspace_id,
                 "dataset": {"$exists": True, "$nin": [None, ""]},
 
                 "$or": [
@@ -1434,3 +1485,52 @@ def get_uploaded_datasets(request: Request):
     )
 
     return ok(datasets, "Uploaded and historical datasets retrieved successfully.")
+
+
+@router.delete("/datasets")
+def clear_uploaded_datasets(request: Request):
+    """Delete all imported feedback datasets in the active workspace only."""
+    uid = _user_id(request)
+    if not uid:
+        return _error_response("Not authenticated.", status=401)
+
+    workspace_id = _active_workspace_id(uid)
+    if not workspace_id:
+        return _error_response("No active workspace found.", status=404)
+
+    result = get_db()["feedback"].delete_many({
+        "userId": uid,
+        "workspaceId": workspace_id,
+        "import_id": {"$exists": True, "$nin": [None, ""]},
+    })
+
+    return ok(
+        {"deleted": result.deleted_count, "workspaceId": workspace_id},
+        f"Deleted {result.deleted_count} imported feedback record(s).",
+    )
+
+
+@router.delete("/datasets/{import_id}")
+def delete_uploaded_dataset(import_id: str, request: Request):
+    """Delete one uploaded dataset and its feedback records in the active workspace."""
+    uid = _user_id(request)
+    if not uid:
+        return _error_response("Not authenticated.", status=401)
+
+    workspace_id = _active_workspace_id(uid)
+    if not workspace_id:
+        return _error_response("No active workspace found.", status=404)
+
+    query = {
+        "userId": uid,
+        "workspaceId": workspace_id,
+        "import_id": import_id,
+    }
+    result = get_db()["feedback"].delete_many(query)
+    if result.deleted_count == 0:
+        return _error_response("Uploaded dataset not found in this workspace.", status=404)
+
+    return ok(
+        {"importId": import_id, "deleted": result.deleted_count, "workspaceId": workspace_id},
+        f"Deleted uploaded dataset and {result.deleted_count} feedback record(s).",
+    )

@@ -29,6 +29,7 @@ from app.schemas.milestone_strategy import (
 
 from app.services.feature_prioritization_agent import _create_llm
 from app.services.token_usage import kickoff_with_token_tracking
+from app.services.model_router import execute_with_model_failover
 
 
 logger = logging.getLogger(__name__)
@@ -239,21 +240,61 @@ def _normalize_prioritization_insights(value: Any) -> list[str]:
     return [str(value)]
 
 
+
 def _normalize_executive_summary_output(
     result: dict[str, Any],
 ) -> dict[str, Any]:
-    """
-    Normalize common Gemini response-shape deviations before Pydantic
-    validation. Does not change the expected schema.
-    """
-
+    """Normalize Gemini output to match ExecutiveSummaryResult."""
     result = dict(result)
-    result["prioritization_insights"] = (
-        _normalize_prioritization_insights(
-            result.get("prioritization_insights")
-        )
+
+    def normalize_list(value: Any, field_name: str = "") -> list[str]:
+        if value is None:
+            return []
+
+        if isinstance(value, str):
+            value = value.strip()
+            return [value] if value else []
+
+        if isinstance(value, list):
+            normalized = []
+            for item in value:
+                normalized.extend(normalize_list(item, field_name))
+            return normalized
+
+        if isinstance(value, dict):
+            normalized = []
+
+            for key, item in value.items():
+                if item is None or item == "":
+                    continue
+
+                label = str(key).replace("_", " ").capitalize()
+
+                if isinstance(item, (dict, list)):
+                    normalized.extend(
+                        f"{label}: {entry}"
+                        for entry in normalize_list(item, field_name)
+                    )
+                else:
+                    normalized.append(f"{label}: {item}")
+
+            return normalized
+
+        return [str(value)]
+
+    list_fields = (
+        "prioritization_insights",
+        "risks_and_assumptions",
+        "recommended_kpis",
+        "next_actions",
+        "data_limitations",
     )
+
+    for field in list_fields:
+        result[field] = normalize_list(result.get(field), field)
+
     return result
+
 
 
 # =========================================================
@@ -298,6 +339,115 @@ def _extract_candidate_feature_ids(
             feature_ids.add(str(feature_id))
 
     return feature_ids
+
+def _normalize_roadmap_output(result: dict[str, Any]) -> dict[str, Any]:
+    """
+    Normalize Gemini roadmap output before Pydantic validation.
+
+    Converts object-based feature references into string feature IDs
+    and normalizes list fields without changing the schema.
+    """
+    result = dict(result)
+
+    def normalize_string_list(value: Any) -> list[str]:
+        if value is None:
+            return []
+
+        if isinstance(value, str):
+            cleaned = value.strip()
+            return [cleaned] if cleaned else []
+
+        if not isinstance(value, list):
+            value = [value]
+
+        normalized = []
+
+        for item in value:
+            if item is None:
+                continue
+
+            if isinstance(item, str):
+                cleaned = item.strip()
+                if cleaned:
+                    normalized.append(cleaned)
+
+            elif isinstance(item, dict):
+                feature_id = (
+                    item.get("feature_id")
+                    or item.get("id")
+                    or item.get("_id")
+                )
+
+                if feature_id is not None:
+                    normalized.append(str(feature_id))
+
+            else:
+                normalized.append(str(item))
+
+        return normalized
+
+    # Normalize top-level list fields.
+    for field in (
+        "assumptions",
+        "overall_risks",
+        "unassigned_features",
+    ):
+        result[field] = normalize_string_list(result.get(field))
+
+    # Normalize milestone fields and nested tasks.
+    milestones = result.get("milestones", [])
+
+    if isinstance(milestones, list):
+        normalized_milestones = []
+
+        for milestone in milestones:
+            if not isinstance(milestone, dict):
+                continue
+
+            milestone = dict(milestone)
+
+            for field in (
+                "feature_ids",
+                "dependencies",
+                "success_metrics",
+                "risks",
+                "deliverables",
+                "acceptance_criteria",
+            ):
+                milestone[field] = normalize_string_list(
+                    milestone.get(field)
+                )
+
+            tasks = milestone.get("tasks", [])
+
+            if isinstance(tasks, list):
+                normalized_tasks = []
+
+                for task in tasks:
+                    if not isinstance(task, dict):
+                        continue
+
+                    task = dict(task)
+
+                    for field in (
+                        "subtasks",
+                        "deliverables",
+                        "acceptance_criteria",
+                        "dependencies",
+                    ):
+                        task[field] = normalize_string_list(
+                            task.get(field)
+                        )
+
+                    normalized_tasks.append(task)
+
+                milestone["tasks"] = normalized_tasks
+
+            normalized_milestones.append(milestone)
+
+        result["milestones"] = normalized_milestones
+
+    return result
 
 
 def _validate_roadmap_feature_references(
@@ -411,78 +561,22 @@ def _run_strategy_task(
 
     context_json = _prepare_context(context)
 
-    llm = _create_llm()
+    def _execute(selected_model: str):
+        llm = _create_llm(selected_model)
+        agent = Agent(
+            role="Senior Product Strategy Consultant",
+            goal=("Analyze product evidence and produce accurate, actionable, evidence-based product strategy."),
+            backstory=("You are an experienced product strategist. You understand customer feedback analysis, feature prioritization, product roadmaps, business impact, and executive communication. You never invent customer evidence, feature identifiers, or metrics."),
+            llm=llm, verbose=False, allow_delegation=False,
+        )
+        task = Task(description=task_description, expected_output=expected_output, agent=agent)
+        crew = Crew(agents=[agent], tasks=[task], process=Process.sequential, verbose=False)
+        logger.info("Running %s with selected model %s", tracking_name, selected_model)
+        return kickoff_with_token_tracking(crew, tracking_name, model=selected_model, inputs={"context": context_json})
 
-    agent = Agent(
-        role="Senior Product Strategy Consultant",
-        goal=(
-            "Analyze product evidence and produce accurate, "
-            "actionable, evidence-based product strategy."
-        ),
-        backstory=(
-            "You are an experienced product strategist. "
-            "You understand customer feedback analysis, feature "
-            "prioritization, product roadmaps, business impact, "
-            "and executive communication. You never invent "
-            "customer evidence, feature identifiers, or metrics."
-        ),
-        llm=llm,
-        verbose=False,
-        allow_delegation=False,
-    )
+    crew_result = execute_with_model_failover(tracking_name, _execute)
+    return _parse_json_output(crew_result)
 
-    task = Task(
-        description=task_description,
-        expected_output=expected_output,
-        agent=agent,
-    )
-
-    crew = Crew(
-        agents=[agent],
-        tasks=[task],
-        process=Process.sequential,
-        verbose=False,
-    )
-
-    last_error = None
-
-    for attempt in range(MAX_RETRIES + 1):
-        try:
-            logger.info(
-                "Running %s (attempt %s/%s)",
-                tracking_name,
-                attempt + 1,
-                MAX_RETRIES + 1,
-            )
-
-            crew_result = kickoff_with_token_tracking(
-                crew,
-                tracking_name,
-                inputs={
-                    "context": context_json,
-                },
-            )
-
-            return _parse_json_output(crew_result)
-
-        except Exception as exc:
-            last_error = exc
-
-            logger.exception(
-                "%s failed on attempt %s",
-                tracking_name,
-                attempt + 1,
-            )
-
-            if attempt < MAX_RETRIES:
-                time.sleep(
-                    RETRY_DELAY * (attempt + 1)
-                )
-
-    raise RuntimeError(
-        f"{tracking_name} failed after "
-        f"{MAX_RETRIES + 1} attempts: {last_error}"
-    ) from last_error
 
 
 # =========================================================
@@ -536,6 +630,7 @@ Requirements:
 23. Do not invent exact customer counts, percentages, dates, staffing levels, or delivery commitments absent from context.
 24. Avoid generic filler tasks. Every task must be specific to the product context, PRD requirements, and assigned features.
 25. For approved PRDs, ensure the roadmap is detailed enough that a development team can begin work without needing to turn vague milestone labels into tasks themselves.
+26. For Complete Product Analysis, each milestone should have a distinct outcome, non-overlapping feature assignment, a sensible week range, and concrete deliverables. If there are too few feature candidates for separate feature-based phases, use evidence-backed product improvement phases based on the supplied themes, pain points, and trends without inventing feature IDs.
 
 Return only a valid JSON object.
 
@@ -575,41 +670,49 @@ Do not add fields outside this structure.
     expected_output = """
 A valid JSON object matching RoadmapRecommendationResult.
 
-The response must contain a roadmap with at least one milestone.
+The response must contain 3-7 distinct milestones for Complete Product Analysis and 3-7 milestones for approved PRD contexts. Never return a single milestone for a Complete Product Analysis roadmap.
 For approved PRD contexts, every milestone must contain 3-6 detailed tasks;
 each task must have subtasks, deliverables, at least two acceptance criteria,
 dependencies, owner_role, and estimated_days (nullable). All feature references
 must use IDs supplied in context. Return complete JSON, never a prose summary.
 """
 
-    result = _run_strategy_task(
-        task_description=task_description,
-        expected_output=expected_output,
-        context=context,
-        tracking_name="roadmap_recommendations",
-    )
-
-    try:
-        validated_result = RoadmapRecommendationResult.model_validate(
-            result
+    last_error = None
+    for attempt in range(2):
+        attempt_prompt = task_description
+        if attempt:
+            attempt_prompt += "\n\nREPAIR REQUIREMENT: Your previous response did not satisfy validation. Return a corrected complete JSON roadmap with 3-7 distinct milestones. Check unique IDs, week ranges, and that every feature ID is supplied in context. Do not reduce the roadmap to one milestone."
+        result = _run_strategy_task(
+            task_description=attempt_prompt,
+            expected_output=expected_output,
+            context=context,
+            tracking_name="roadmap_recommendations",
         )
+        try:
+            # Normalize Gemini output before schema validation
+            result = _normalize_roadmap_output(result)
 
-        _validate_roadmap_feature_references(
-            validated_result,
-            context,
-        )
+            # Validate against the Pydantic schema
+            validated_result = RoadmapRecommendationResult.model_validate(
+                result
+            )
 
-        return validated_result
+            # Validate feature references against upstream analysis
+            _validate_roadmap_feature_references(
+                validated_result,
+                context,
+            )
 
-    except (ValidationError, ValueError) as exc:
-        logger.exception(
-            "Roadmap recommendation validation failed."
-        )
+            return validated_result
 
-        raise ValueError(
-            f"Invalid roadmap recommendation output: {exc}"
-        ) from exc
+        except (ValidationError, ValueError) as exc:
+                    last_error = exc
 
+        logger.warning(
+                "Roadmap validation attempt %s failed: %s",
+                attempt + 1,
+                exc,
+            )
 
 # =========================================================
 # EXECUTIVE SUMMARY

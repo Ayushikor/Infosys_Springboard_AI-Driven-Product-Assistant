@@ -241,23 +241,23 @@ export default function AdminUsers() {
 
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-[#b88b73]/25 bg-[#b88b73]/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[.14em] text-[#9b654a]">
+          <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-[#93C5FD]/25 bg-[#93C5FD]/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[.14em] text-[#2563EB]">
             <ShieldCheck size={13} />
             Administration
           </div>
 
-          <h1 className="text-2xl font-semibold tracking-tight text-[#30231d] dark:text-[#f4ece6]">
+          <h1 className="text-2xl font-semibold tracking-tight text-[#172B4D] dark:text-[#F1F5F9]">
             User & access management
           </h1>
 
-          <p className="mt-1 text-sm text-[#927d70]">
+          <p className="mt-1 text-sm text-[#64748B]">
             Manage workspace members, roles and account access.
           </p>
         </div>
 
         <button
           onClick={load}
-          className="inline-flex items-center justify-center gap-2 rounded-xl border border-black/10 bg-white/60 px-4 py-2.5 text-xs font-semibold text-[#705b50] hover:bg-white dark:border-white/10 dark:bg-white/5 dark:text-[#e3d2c8]"
+          className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-4 py-2.5 text-xs font-semibold text-[#475569] hover:bg-white dark:border-white/10 dark:bg-white/5 dark:text-[#CBD5E1]"
         >
           <RefreshCw size={14} />
           Refresh data
@@ -309,13 +309,13 @@ export default function AdminUsers() {
 
       {/* TABS */}
 
-      <div className="flex gap-2 border-b border-black/10 dark:border-white/10">
+      <div className="flex gap-2 border-b border-[#E2E8F0] dark:border-white/10">
         <button
           onClick={() => setTab('users')}
           className={`border-b-2 px-3 py-3 text-sm font-medium ${
             tab === 'users'
-              ? 'border-[#a56e51] text-[#80503d]'
-              : 'border-transparent text-[#9c887c]'
+              ? 'border-[#2563EB] text-[#1D4ED8]'
+              : 'border-transparent text-[#64748B]'
           }`}
         >
           Users
@@ -325,8 +325,8 @@ export default function AdminUsers() {
           onClick={() => setTab('logs')}
           className={`inline-flex items-center gap-2 border-b-2 px-3 py-3 text-sm font-medium ${
             tab === 'logs'
-              ? 'border-[#a56e51] text-[#80503d]'
-              : 'border-transparent text-[#9c887c]'
+              ? 'border-[#2563EB] text-[#1D4ED8]'
+              : 'border-transparent text-[#64748B]'
           }`}
         >
           <History size={14} />
@@ -337,15 +337,15 @@ export default function AdminUsers() {
       {/* USERS TAB */}
 
       {tab === 'users' ? (
-        <section className="overflow-hidden rounded-2xl border border-black/[.08] bg-white/65 shadow-sm dark:border-white/10 dark:bg-white/[.035]">
+        <section className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-sm dark:border-white/10 dark:bg-white/[.035]">
 
-          <div className="flex flex-col gap-3 border-b border-black/[.06] p-4 dark:border-white/10 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 border-b border-[#E2E8F0] p-4 dark:border-white/10 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="text-sm font-semibold text-[#3b2b23] dark:text-[#f0e5de]">
+              <h2 className="text-sm font-semibold text-[#172B4D] dark:text-[#F1F5F9]">
                 Workspace members
               </h2>
 
-              <p className="mt-1 text-xs text-[#9b877a]">
+              <p className="mt-1 text-xs text-[#64748B]">
                 Assign roles and control account access.
               </p>
             </div>
@@ -353,27 +353,27 @@ export default function AdminUsers() {
             <div className="relative w-full sm:max-w-xs">
               <Search
                 size={15}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-[#a18b7e]"
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]"
               />
 
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Search users..."
-                className="h-10 w-full rounded-xl border border-black/10 bg-white/70 pl-9 pr-3 text-xs outline-none focus:border-[#b88b73] dark:border-white/10 dark:bg-black/10 dark:text-[#f4ece6]"
+                className="h-10 w-full rounded-xl border border-[#E2E8F0] bg-white pl-9 pr-3 text-xs outline-none focus:border-[#2563EB] dark:border-white/10 dark:bg-black/10 dark:text-[#F1F5F9]"
               />
             </div>
           </div>
 
           {loading ? (
-            <div className="p-10 text-center text-sm text-[#9b877a]">
+            <div className="p-10 text-center text-sm text-[#64748B]">
               Loading users...
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[900px] text-left text-sm">
 
-                <thead className="bg-[#f8f2ed] text-[10px] uppercase tracking-wider text-[#927d70] dark:bg-white/[.04]">
+                <thead className="bg-[#F1F5F9] text-[10px] uppercase tracking-wider text-[#64748B] dark:bg-white/[.04]">
                   <tr>
                     <th className="px-5 py-3">Member</th>
                     <th className="px-5 py-3">Role</th>
@@ -383,7 +383,7 @@ export default function AdminUsers() {
                   </tr>
                 </thead>
 
-                <tbody className="divide-y divide-black/[.05] dark:divide-white/[.07]">
+                <tbody className="divide-y divide-[#E2E8F0] dark:divide-white/[.07]">
 
                   {filtered.map((item) => {
                     const isCurrentUser = item.id === currentUser?.id;
@@ -392,13 +392,13 @@ export default function AdminUsers() {
                     return (
                       <tr
                         key={item.id}
-                        className="text-[#59463b] dark:text-[#ddcfc6]"
+                        className="text-[#334155] dark:text-[#CBD5E1]"
                       >
 
                         <td className="px-5 py-4">
                           <div className="flex items-center gap-3">
 
-                            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#ead6c8] text-xs font-bold text-[#80503d]">
+                            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#DBEAFE] text-xs font-bold text-[#1D4ED8]">
                               {(item.name || 'U')[0].toUpperCase()}
                             </div>
 
@@ -407,18 +407,18 @@ export default function AdminUsers() {
                                 {item.name}{' '}
 
                                 {isCurrentUser && (
-                                  <span className="text-[10px] text-[#a56e51]">
+                                  <span className="text-[10px] text-[#2563EB]">
                                     (you)
                                   </span>
                                 )}
                               </p>
 
-                              <p className="text-xs text-[#a18b7e]">
+                              <p className="text-xs text-[#64748B]">
                                 {item.email}
                               </p>
 
                               {item.designation && (
-                                <p className="mt-0.5 text-[11px] text-[#a18b7e]">
+                                <p className="mt-0.5 text-[11px] text-[#64748B]">
                                   {item.designation}
                                 </p>
                               )}
@@ -434,7 +434,7 @@ export default function AdminUsers() {
                             onChange={(event) =>
                               changeRole(item, event.target.value)
                             }
-                            className="rounded-lg border border-black/10 bg-white px-2.5 py-2 text-xs outline-none focus:border-[#b88b73] disabled:opacity-50 dark:border-white/10 dark:bg-[#211815] dark:text-[#f4ece6]"
+                            className="rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-2 text-xs outline-none focus:border-[#2563EB] disabled:opacity-50 dark:border-white/10 dark:bg-[#172033] dark:text-[#F1F5F9]"
                           >
                             {ROLES.map((role) => (
                               <option key={role} value={role}>
@@ -456,7 +456,7 @@ export default function AdminUsers() {
                           </span>
                         </td>
 
-                        <td className="px-5 py-4 text-xs text-[#9b877a]">
+                        <td className="px-5 py-4 text-xs text-[#64748B]">
                           {item.createdAt
                             ? new Date(item.createdAt).toLocaleDateString()
                             : '—'}
@@ -468,7 +468,7 @@ export default function AdminUsers() {
                             <button
                               disabled={isBusy || isCurrentUser}
                               onClick={() => toggleStatus(item)}
-                              className="rounded-lg border border-black/10 px-3 py-2 text-xs font-medium hover:bg-[#f7f0ea] disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:hover:bg-white/10"
+                              className="rounded-lg border border-[#E2E8F0] px-3 py-2 text-xs font-medium hover:bg-[#EFF6FF] disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:hover:bg-white/10"
                             >
                               {item.isActive === false
                                 ? 'Activate'
@@ -500,7 +500,7 @@ export default function AdminUsers() {
               </table>
 
               {filtered.length === 0 && (
-                <p className="p-8 text-center text-sm text-[#9b877a]">
+                <p className="p-8 text-center text-sm text-[#64748B]">
                   No matching users.
                 </p>
               )}
@@ -511,20 +511,20 @@ export default function AdminUsers() {
 
         /* AUDIT LOG TAB */
 
-        <section className="overflow-hidden rounded-2xl border border-black/[.08] bg-white/65 dark:border-white/10 dark:bg-white/[.035]">
+        <section className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white dark:border-white/10 dark:bg-white/[.035]">
 
-          <div className="border-b border-black/[.06] p-4 dark:border-white/10">
-            <h2 className="text-sm font-semibold text-[#3b2b23] dark:text-[#f0e5de]">
+          <div className="border-b border-[#E2E8F0] p-4 dark:border-white/10">
+            <h2 className="text-sm font-semibold text-[#172B4D] dark:text-[#F1F5F9]">
               Recent administrative activity
             </h2>
 
-            <p className="mt-1 text-xs text-[#9b877a]">
+            <p className="mt-1 text-xs text-[#64748B]">
               Latest 100 administrative actions.
             </p>
           </div>
 
           {logs.length ? (
-            <div className="divide-y divide-black/[.05] dark:divide-white/[.07]">
+            <div className="divide-y divide-[#E2E8F0] dark:divide-white/[.07]">
 
               {logs.map((log, index) => (
                 <div
@@ -533,29 +533,29 @@ export default function AdminUsers() {
                 >
 
                   <div>
-                    <p className="text-sm font-medium text-[#59463b] dark:text-[#ddcfc6]">
+                    <p className="text-sm font-medium text-[#334155] dark:text-[#CBD5E1]">
                       {log.action?.replaceAll('.', ' ')}
                     </p>
 
-                    <p className="mt-1 text-xs text-[#9b877a]">
+                    <p className="mt-1 text-xs text-[#64748B]">
                       By {log.actorEmail || 'Unknown'} · Target{' '}
                       {log.targetUserId}
                     </p>
 
                     {log.details?.from && (
-                      <p className="mt-1 text-xs text-[#9b877a]">
+                      <p className="mt-1 text-xs text-[#64748B]">
                         {log.details.from} → {log.details.to}
                       </p>
                     )}
 
                     {log.details?.deletedEmail && (
-                      <p className="mt-1 text-xs text-[#9b877a]">
+                      <p className="mt-1 text-xs text-[#64748B]">
                         Deleted account: {log.details.deletedEmail}
                       </p>
                     )}
                   </div>
 
-                  <time className="text-[11px] text-[#a18b7e]">
+                  <time className="text-[11px] text-[#64748B]">
                     {log.createdAt
                       ? new Date(log.createdAt).toLocaleString()
                       : ''}
@@ -566,7 +566,7 @@ export default function AdminUsers() {
 
             </div>
           ) : (
-            <p className="p-8 text-center text-sm text-[#9b877a]">
+            <p className="p-8 text-center text-sm text-[#64748B]">
               No administrative activity recorded yet.
             </p>
           )}
@@ -581,14 +581,14 @@ export default function AdminUsers() {
 
 function Stat({ icon, label, value }) {
   return (
-    <div className="rounded-2xl border border-black/[.07] bg-white/60 p-4 dark:border-white/10 dark:bg-white/[.035]">
+    <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 dark:border-white/10 dark:bg-white/[.035]">
 
-      <div className="flex items-center justify-between text-[#9b877a]">
+      <div className="flex items-center justify-between text-[#64748B]">
         <span className="text-xs">{label}</span>
         {icon}
       </div>
 
-      <p className="mt-3 text-2xl font-semibold tracking-tight text-[#3b2b23] dark:text-[#f4ece6]">
+      <p className="mt-3 text-2xl font-semibold tracking-tight text-[#172B4D] dark:text-[#F1F5F9]">
         {value}
       </p>
 

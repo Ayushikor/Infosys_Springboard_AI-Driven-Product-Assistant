@@ -1,4 +1,8 @@
-"""MongoDB connection module for the FastAPI application."""
+"""MongoDB connection module for the FastAPI application.
+
+Index creation is managed by the application's central index initialisation
+routine. Do not create duplicate indexes in this module.
+"""
 
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
@@ -8,7 +12,7 @@ _db = None
 
 
 def init_db(mongo_uri: str, db_name: str):
-    """Initialize the MongoDB connection."""
+    """Initialize the shared MongoDB client and database."""
     global _client, _db
 
     if not mongo_uri:
@@ -22,6 +26,11 @@ def init_db(mongo_uri: str, db_name: str):
     _client = MongoClient(
         mongo_uri,
         serverSelectionTimeoutMS=5000,
+        connectTimeoutMS=5000,
+        maxPoolSize=50,
+        minPoolSize=5,
+        retryReads=True,
+        retryWrites=True,
     )
     _db = _client[db_name]
 
@@ -46,12 +55,12 @@ def get_db():
 
 
 def get_client():
-    """Return the MongoDB client."""
+    """Return the shared MongoDB client."""
     return _client
 
 
 def close_client():
-    """Close the MongoDB connection and reset its references."""
+    """Close the MongoDB client and reset its references."""
     global _client, _db
 
     if _client is not None:

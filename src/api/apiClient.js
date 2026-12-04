@@ -111,6 +111,69 @@ const realApi = {
       timeout: 30000,
     }),
 
+    // =======================================================
+// REFRESH ALL PRODUCT DATA
+// =======================================================
+
+refreshProductData: async (workspaceId = null) => {
+  const [
+    state,
+    features,
+    prds,
+    roadmap,
+    latestAnalysis,
+  ] = await Promise.all([
+    realRequest("get", "/state", undefined, {
+      timeout: 30000,
+    }),
+
+    realRequest("get", "/features"),
+
+    realRequest("get", "/prds"),
+
+    realRequest("get", "/roadmap"),
+
+    realRequest(
+      "get",
+      "/analysis/runs/latest",
+      undefined,
+      {
+        params: workspaceId
+          ? { workspaceId }
+          : {},
+      }
+    ),
+  ]);
+
+  const results = {
+    state,
+    features,
+    prds,
+    roadmap,
+    latestAnalysis,
+  };
+
+  const failed = Object.entries(results)
+    .filter(([, response]) => !response?.success)
+    .map(([key, response]) => ({
+      resource: key,
+      message: response?.message || "Request failed",
+      status: response?.status || null,
+    }));
+
+  return {
+    success: failed.length === 0,
+    data: {
+      state: state?.data ?? null,
+      features: features?.data ?? [],
+      prds: prds?.data ?? [],
+      roadmap: roadmap?.data ?? [],
+      latestAnalysis: latestAnalysis?.data ?? null,
+    },
+    errors: failed,
+  };
+},
+
   // =======================================================
   // FEEDBACK
   // =======================================================
@@ -135,8 +198,19 @@ const realApi = {
         `/feedback/${encodeURIComponent(id)}`
       ),
 
-    getDatasets: () =>
-      realRequest("get", "/feedback/datasets"),
+    getDatasets: (workspaceId = null) =>
+      realRequest("get", "/feedback/datasets", undefined, {
+        params: workspaceId ? { workspaceId } : {},
+      }),
+
+    deleteDataset: (importId) =>
+      realRequest(
+        "delete",
+        `/feedback/datasets/${encodeURIComponent(importId)}`
+      ),
+
+    clearDatasets: () =>
+      realRequest("delete", "/feedback/datasets"),
 
     importMany: (
       rows,
@@ -170,6 +244,13 @@ const realApi = {
       realRequest(
         "post",
         `/workspaces/${encodeURIComponent(id)}/switch`
+      ),
+
+    reset: (id, confirmation = "RESET") =>
+      realRequest(
+        "post",
+        `/workspaces/${encodeURIComponent(id)}/reset`,
+        { confirmation }
       ),
   },
 
@@ -414,9 +495,7 @@ const realApi = {
         "post",
         "/analysis/complete",
         payload,
-        {
-          timeout: 900000,
-        }
+        { timeout: 900000 }
       ),
 
     getRuns: (

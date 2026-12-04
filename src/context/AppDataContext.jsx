@@ -10,6 +10,8 @@ import {
 
   useMemo,
 
+  useRef,
+
   useState,
 
 } from "react";
@@ -207,7 +209,12 @@ export function AppDataProvider({ children }) {
 
 
 
-  // -------------------------------------------------------
+  
+  // Keep the active workspace without changing refreshAnalysis identity.
+  const activeWorkspaceIdRef = useRef(null);
+  activeWorkspaceIdRef.current = state.data?.activeWorkspaceId || null;
+
+// -------------------------------------------------------
 
   // LOAD EXISTING APPLICATION DATA
 
@@ -391,9 +398,11 @@ export function AppDataProvider({ children }) {
 
 
 
+      const workspaceId = activeWorkspaceIdRef.current;
+
       const response =
 
-        await apiClient.feedback.getDatasets();
+        await apiClient.feedback.getDatasets(workspaceId || null);
 
 
 
@@ -487,7 +496,7 @@ export function AppDataProvider({ children }) {
 
 
 
-  }, [user]);
+  }, [user, state.data?.activeWorkspaceId]);
 
 
 
@@ -501,7 +510,7 @@ export function AppDataProvider({ children }) {
 
 
 
-  const refreshAnalysis = useCallback(async () => {
+  const refreshAnalysis = useCallback(async (workspaceIdOverride) => {
 
 
 
@@ -580,24 +589,17 @@ export function AppDataProvider({ children }) {
 
 
     try {
-
-
+      const workspaceId = workspaceIdOverride !== undefined
+        ? workspaceIdOverride
+        : activeWorkspaceIdRef.current;
 
       const [
-
         latestResponse,
-
         historyResponse,
-
       ] = await Promise.all([
-
-        apiClient.analysis.getLatest(),
-
-        apiClient.analysis.getRuns(null, 20),
-
+        apiClient.analysis.getLatest(workspaceId || null),
+        apiClient.analysis.getRuns(workspaceId || null, 20),
       ]);
-
-
 
       // The latest endpoint may return 404 when no analysis
 
@@ -605,7 +607,7 @@ export function AppDataProvider({ children }) {
 
       const latest = latestResponse.success
 
-        ? latestResponse.data
+        ? normalizeAnalysisRecord(latestResponse.data)
 
         : null;
 
@@ -742,7 +744,10 @@ export function AppDataProvider({ children }) {
           return response;
         }
 
-        const historyResponse = await apiClient.analysis.getRuns(null, 20);
+        const historyResponse = await apiClient.analysis.getRuns(
+          workspaceId || state.data?.activeWorkspaceId || null,
+          20
+        );
         setAnalysis((previous) => ({
           ...previous,
           running: false,
@@ -762,7 +767,7 @@ export function AppDataProvider({ children }) {
         return { success: false, message };
       }
     },
-    [user]
+    [user, state.data?.activeWorkspaceId]
   );
 
 
@@ -833,23 +838,37 @@ export function AppDataProvider({ children }) {
         }
       }
 
+      const runId = `complete-analysis-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
       const payload = {
+        runId,
         workspaceId: selectedWorkspaceId,
         productName: activeWorkspace.name.trim(),
         productContext: activeWorkspace.description || null,
         prioritizationStrategy: "balanced",
-        batchSize: 200,
+        batchSize: 500,
         ...datasetPayload,
       };
 
       setAnalysis((previous) => ({
-        ...previous,
-        running: true,
-        error: null,
+        ...previous, running: true, error: null, modelEvents: [], activeModel: null,
       }));
 
+      let closeModelStream = null;
       try {
+        // Open the authenticated event stream before starting the long-running POST.
+        closeModelStream = apiClient.analysis.subscribeModelActivity?.(runId, (event) => {
+          setAnalysis((previous) => ({
+            ...previous,
+            modelEvents: [...(previous.modelEvents || []).slice(-99), event],
+            activeModel: event.event === "model_attempt_started"
+              ? { agent: event.agent, provider: event.provider, model: event.model }
+              : event.event === "model_switched"
+                ? { agent: event.agent, provider: event.to_provider, model: event.to_model }
+                : previous.activeModel,
+          }));
+        }, () => {});
         const response = await apiClient.analysis.runComplete(payload);
+        closeModelStream?.();
 
         if (!response.success) {
           setAnalysis((previous) => ({
@@ -879,8 +898,15 @@ export function AppDataProvider({ children }) {
             : previous.runs,
         }));
 
+        // Re-fetch canonical Mongo-backed application state so newly persisted
+        // features, PRDs and roadmap records appear without a page reload.
+        const stateRefresh = await refresh();
+        if (!stateRefresh?.success) {
+          console.warn("Analysis completed, but application data refresh failed:", stateRefresh?.message);
+        }
         return response;
       } catch (error) {
+        closeModelStream?.();
         const message =
           error?.message || "Complete AI analysis could not be completed.";
 
@@ -896,7 +922,7 @@ export function AppDataProvider({ children }) {
         };
       }
     },
-    [user, state.data]
+    [user, state.data, refresh]
   );
 
   // -------------------------------------------------------
@@ -943,70 +969,39 @@ export function AppDataProvider({ children }) {
 
 
   useEffect(() => {
-
-
-
-    // Wait until authentication restoration is complete.
-
-    if (authLoading) {
-
-      return;
-
-    }
-
-
+    if (authLoading) return;
 
     if (!user) {
-
-
-
       setState({
-
         ...initialAppState,
-
         loading: false,
-
       });
-
-
 
       setAnalysis({
-
         ...initialAnalysisState,
-
         loading: false,
-
       });
 
-
-
       return;
-
     }
 
+    let cancelled = false;
 
+    const loadInitialData = async () => {
+      const stateResponse = await refresh();
 
-    refresh();
+      if (cancelled || !stateResponse?.success) return;
 
-    refreshAnalysis();
+      const workspaceId = stateResponse.data?.activeWorkspaceId || null;
+      await Promise.all([refreshAnalysis(workspaceId), refreshDatasets()]);
+    };
 
-    refreshDatasets();
+    loadInitialData();
 
-
-
-  }, [
-
-    user,
-
-    authLoading,
-
-    refresh,
-
-    refreshAnalysis,
-
-    refreshDatasets,
-
-  ]);
+    return () => {
+      cancelled = true;
+    };
+  }, [user, authLoading, refresh, refreshAnalysis, refreshDatasets]);
 
 
 

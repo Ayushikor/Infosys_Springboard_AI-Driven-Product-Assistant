@@ -101,17 +101,17 @@ export default function FeedbackList() {
 
   const columns = [
     {
-      key: 'select', label: <input type="checkbox" aria-label="Select all on this page" checked={allOnPageSelected} onChange={togglePage} className="h-4 w-4 rounded border-slate-300 text-accent focus:ring-accent" />,
-      render: (r) => <input type="checkbox" aria-label={`Select ${r.title}`} checked={selected.has(r.id)} onChange={() => toggleOne(r.id)} className="h-4 w-4 rounded border-slate-300 text-accent focus:ring-accent" />,
+      key: 'select', label: <input type="checkbox" aria-label="Select all on this page" checked={allOnPageSelected} onChange={togglePage} className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />,
+      render: (r) => <input type="checkbox" aria-label={`Select ${r.title}`} checked={selected.has(r.id)} onChange={() => toggleOne(r.id)} className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />,
     },
     { key: 'title', label: 'Title', sortable: true, render: (r) => <span className="block max-w-[220px] truncate font-medium">{r.title}</span> },
-    { key: 'customer', label: 'Customer', sortable: true, render: (r) => <span className="text-navy-500">{r.customer}</span> },
-    { key: 'message', label: 'Message', render: (r) => <span className="block max-w-[260px] truncate text-navy-500">{r.message}</span> },
-    { key: 'source', label: 'Source', sortable: true, render: (r) => <span className="whitespace-nowrap text-navy-500">{r.source}</span> },
+    { key: 'customer', label: 'Customer', sortable: true, render: (r) => <span className="text-slate-500">{r.customer}</span> },
+    { key: 'message', label: 'Message', render: (r) => <span className="block max-w-[260px] truncate text-slate-500">{r.message}</span> },
+    { key: 'source', label: 'Source', sortable: true, render: (r) => <span className="whitespace-nowrap text-slate-500">{r.source}</span> },
     { key: 'displayTheme', label: 'Theme', sortable: true, render: (r) => <span className="whitespace-nowrap">{r.displayTheme}</span> },
     { key: 'sentiment', label: 'Sentiment', sortable: true, render: (r) => <Badge tone={r.sentiment}>{r.sentiment}</Badge> },
     { key: 'votes', label: 'Votes', sortable: true, render: (r) => <span className="tabular-nums">{r.votes}</span> },
-    { key: 'createdAt', label: 'Date', sortable: true, render: (r) => <span className="whitespace-nowrap text-navy-500">{formatDate(r.createdAt)}</span> },
+    { key: 'createdAt', label: 'Date', sortable: true, render: (r) => <span className="whitespace-nowrap text-slate-500">{formatDate(r.createdAt)}</span> },
     {
       key: 'actions', label: 'Actions',
       render: (r) => (
@@ -147,7 +147,7 @@ export default function FeedbackList() {
       {/* Filters */}
       <div className="card flex flex-wrap items-end gap-3 p-4">
         <div className="relative min-w-[220px] flex-1">
-          <Search size={15} className="absolute left-3 top-[34px] text-navy-500" />
+          <Search size={15} className="absolute left-3 top-[34px] text-slate-500" />
           <input value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} placeholder="Search title or message" className="input pl-9" aria-label="Search feedback" />
         </div>
         <FilterSelect label="Sentiment" value={sentiment} onChange={(v) => { setSentiment(v); setPage(1); }} options={SENTIMENTS} />
@@ -157,7 +157,7 @@ export default function FeedbackList() {
 
       {/* Bulk bar */}
       {selected.size > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-indigo-50 px-4 py-2.5 text-sm dark:bg-indigo-500/10">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-blue-50 px-4 py-2.5 text-sm dark:bg-blue-500/10">
           <span><strong>{selected.size}</strong> selected</span>
           <div className="flex gap-2">
             <button className="btn-ghost text-xs" onClick={() => setSelected(new Set())}>Clear</button>
@@ -181,10 +181,10 @@ export default function FeedbackList() {
         )}
         {filtered.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-sm dark:border-navy-700">
-            <span className="text-navy-500">Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filtered.length)} of {filtered.length}</span>
+            <span className="text-slate-500">Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filtered.length)} of {filtered.length}</span>
             <div className="flex items-center gap-2">
               <Button variant="outline" className="!px-3 !py-1.5" disabled={safePage === 1} onClick={() => setPage(safePage - 1)}>Previous</Button>
-              <span className="tabular-nums text-navy-500">{safePage} / {pageCount}</span>
+              <span className="tabular-nums text-slate-500">{safePage} / {pageCount}</span>
               <Button variant="outline" className="!px-3 !py-1.5" disabled={safePage === pageCount} onClick={() => setPage(safePage + 1)}>Next</Button>
             </div>
           </div>
@@ -195,14 +195,14 @@ export default function FeedbackList() {
       <Modal open={!!viewing} onClose={() => setViewing(null)} title="Feedback details" footer={<Button variant="outline" onClick={() => setViewing(null)}>Close</Button>}>
         {viewing && (
           <dl className="grid gap-4 text-sm sm:grid-cols-2">
-            <div className="sm:col-span-2"><dt className="text-xs uppercase text-navy-500">Title</dt><dd className="mt-1 font-medium">{viewing.title}</dd></div>
-            <div className="sm:col-span-2"><dt className="text-xs uppercase text-navy-500">Message</dt><dd className="mt-1 leading-relaxed">{viewing.message}</dd></div>
-            <div><dt className="text-xs uppercase text-navy-500">Customer</dt><dd className="mt-1">{viewing.customer}</dd></div>
-            <div><dt className="text-xs uppercase text-navy-500">Source</dt><dd className="mt-1">{viewing.source}</dd></div>
-            <div><dt className="text-xs uppercase text-navy-500">Theme</dt><dd className="mt-1">{viewing.displayTheme}</dd></div>
-            <div><dt className="text-xs uppercase text-navy-500">Sentiment</dt><dd className="mt-1"><Badge tone={viewing.sentiment}>{viewing.sentiment}</Badge></dd></div>
-            <div><dt className="text-xs uppercase text-navy-500">Votes</dt><dd className="mt-1">{viewing.votes}</dd></div>
-            <div><dt className="text-xs uppercase text-navy-500">Date</dt><dd className="mt-1">{formatDate(viewing.createdAt)}</dd></div>
+            <div className="sm:col-span-2"><dt className="text-xs uppercase text-slate-500">Title</dt><dd className="mt-1 font-medium">{viewing.title}</dd></div>
+            <div className="sm:col-span-2"><dt className="text-xs uppercase text-slate-500">Message</dt><dd className="mt-1 leading-relaxed">{viewing.message}</dd></div>
+            <div><dt className="text-xs uppercase text-slate-500">Customer</dt><dd className="mt-1">{viewing.customer}</dd></div>
+            <div><dt className="text-xs uppercase text-slate-500">Source</dt><dd className="mt-1">{viewing.source}</dd></div>
+            <div><dt className="text-xs uppercase text-slate-500">Theme</dt><dd className="mt-1">{viewing.displayTheme}</dd></div>
+            <div><dt className="text-xs uppercase text-slate-500">Sentiment</dt><dd className="mt-1"><Badge tone={viewing.sentiment}>{viewing.sentiment}</Badge></dd></div>
+            <div><dt className="text-xs uppercase text-slate-500">Votes</dt><dd className="mt-1">{viewing.votes}</dd></div>
+            <div><dt className="text-xs uppercase text-slate-500">Date</dt><dd className="mt-1">{formatDate(viewing.createdAt)}</dd></div>
           </dl>
         )}
       </Modal>
@@ -232,7 +232,7 @@ export default function FeedbackList() {
 function FilterSelect({ label, value, onChange, options }) {
   return (
     <div className="min-w-[150px]">
-      <label className="mb-1.5 block text-xs font-medium text-navy-500">{label}</label>
+      <label className="mb-1.5 block text-xs font-medium text-slate-500">{label}</label>
       <select value={value} onChange={(e) => onChange(e.target.value)} className="input py-2" aria-label={`Filter by ${label}`}>
         <option value="">All</option>
         {options.map((o) => <option key={o} value={o} className="capitalize">{o}</option>)}

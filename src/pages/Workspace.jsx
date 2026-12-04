@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Pencil, Check, Briefcase, Activity, Upload } from 'lucide-react';
+import { Plus, Pencil, Check, Briefcase, Activity, Upload, Trash2 } from 'lucide-react';
 import { apiClient } from '../api/apiClient';
 import { useAppData } from '../context/AppDataContext';
 import { timeAgo, formatDate } from '../utils/formatters';
@@ -12,6 +12,12 @@ export default function Workspace() {
   const { raw, derived, loading, error, refresh } = useAppData();
   const [editing, setEditing] = useState(null); // { mode, ws? }
   const [toast, setToast] = useState(null);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetText, setResetText] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteText, setDeleteText] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   if (loading) return <div className="card h-64 animate-pulse" />;
   if (error) return <EmptyState title="Could not load workspace" description={error} />;
@@ -32,6 +38,46 @@ export default function Workspace() {
     if (res.success) { setEditing(null); await refresh(); setToast({ type: 'success', text: editing.mode === 'create' ? 'Workspace created.' : 'Workspace updated.' }); }
     else setToast({ type: 'error', text: res.message });
     return res;
+  };
+
+  const resetCurrentWorkspace = async () => {
+    if (resetText !== 'RESET' || !active?.id) return;
+    setResetBusy(true);
+    try {
+      const response = await apiClient.workspaces.reset(active.id, resetText);
+      if (response?.success) {
+        setResetOpen(false);
+        setResetText('');
+        await refresh();
+        setToast({ type: 'success', text: `Workspace reset. ${response.data?.totalDeleted || 0} record(s) deleted.` });
+      } else {
+        setToast({ type: 'error', text: response?.message || 'Workspace reset failed.' });
+      }
+    } catch (resetError) {
+      setToast({ type: 'error', text: resetError?.message || 'Workspace reset failed.' });
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const deleteWorkspace = async () => {
+    if (deleteText !== 'DELETE' || !deleteTarget?.id) return;
+    setDeleteBusy(true);
+    try {
+      const response = await apiClient.workspaces.remove(deleteTarget.id, deleteText);
+      if (response?.success) {
+        setDeleteTarget(null);
+        setDeleteText('');
+        await refresh();
+        setToast({ type: 'success', text: `Workspace deleted. ${response.data?.totalDeleted || 0} linked record(s) deleted.` });
+      } else {
+        setToast({ type: 'error', text: response?.message || 'Workspace deletion failed.' });
+      }
+    } catch (deleteError) {
+      setToast({ type: 'error', text: deleteError?.message || 'Workspace deletion failed.' });
+    } finally {
+      setDeleteBusy(false);
+    }
   };
 
   const stats = [
@@ -61,6 +107,7 @@ export default function Workspace() {
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => setEditing({ mode: 'edit', ws: active })}><Pencil size={15} />Edit</Button>
           <Button onClick={() => setEditing({ mode: 'create' })}><Plus size={15} />New workspace</Button>
+          <Button variant="outline" onClick={() => { setResetText(''); setResetOpen(true); }}>Reset current workspace</Button>
         </div>
       </div>
 
@@ -83,7 +130,18 @@ export default function Workspace() {
                   <p className="truncate text-sm font-medium">{w.name} {w.id === active.id && <span className="ml-1 rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-accent-600 dark:bg-indigo-500/20 dark:text-indigo-300">ACTIVE</span>}</p>
                   <p className="truncate text-xs text-navy-500">{w.description || 'No description'}</p>
                 </div>
-                {w.id !== active.id && <Button variant="outline" className="!py-1.5 !text-xs" onClick={() => switchTo(w.id)}>Switch</Button>}
+                <div className="flex shrink-0 gap-2">
+                  {w.id !== active.id && <Button variant="outline" className="!py-1.5 !text-xs" onClick={() => switchTo(w.id)}>Switch</Button>}
+                  {raw.workspaces.length > 1 && (
+                    <Button
+                      variant="outline"
+                      className="!py-1.5 !text-xs !border-rose-200 !text-rose-600 hover:!bg-rose-50"
+                      onClick={() => { setDeleteText(''); setDeleteTarget(w); }}
+                    >
+                      <Trash2 size={13} /> Delete
+                    </Button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
@@ -117,6 +175,37 @@ export default function Workspace() {
       </div>
 
       {editing && <WorkspaceForm mode={editing.mode} ws={editing.ws} onClose={() => setEditing(null)} onSave={save} />}
+
+      {resetOpen && (
+        <Modal open onClose={() => !resetBusy && setResetOpen(false)} title="Reset current workspace" footer={<>
+          <Button variant="outline" onClick={() => setResetOpen(false)} disabled={resetBusy}>Cancel</Button>
+          <Button onClick={resetCurrentWorkspace} loading={resetBusy} disabled={resetText !== 'RESET' || resetBusy}>Reset workspace</Button>
+        </>}>
+          <div className="space-y-3">
+            <p className="text-sm text-rose-600">This permanently deletes operational data explicitly linked to <strong>{active.name}</strong>. Your account, credentials, roles, this workspace, and other workspaces are preserved. Older records without a workspace ID are not deleted.</p>
+            <label htmlFor="workspace-reset-confirm" className="block text-sm font-medium">Type RESET to confirm</label>
+            <input id="workspace-reset-confirm" value={resetText} onChange={(e) => setResetText(e.target.value)} className="input" autoComplete="off" />
+          </div>
+        </Modal>
+      )}
+
+      {deleteTarget && (
+        <Modal open onClose={() => !deleteBusy && setDeleteTarget(null)} title="Delete workspace" footer={<>
+          <Button variant="outline" onClick={() => setDeleteTarget(null)} disabled={deleteBusy}>Cancel</Button>
+          <Button onClick={deleteWorkspace} loading={deleteBusy} disabled={deleteText !== 'DELETE' || deleteBusy}>
+            <Trash2 size={15} /> Delete workspace
+          </Button>
+        </>}>
+          <div className="space-y-3">
+            <p className="text-sm text-rose-600">
+              Permanently delete <strong>{deleteTarget.name}</strong> and operational records explicitly linked to it. Your account, roles, and other workspaces will remain. This cannot be undone.
+            </p>
+            <p className="text-sm text-navy-500">If this is your active workspace, Stratov will switch to another workspace. You cannot delete your last workspace.</p>
+            <label htmlFor="workspace-delete-confirm" className="block text-sm font-medium">Type DELETE to confirm</label>
+            <input id="workspace-delete-confirm" value={deleteText} onChange={(e) => setDeleteText(e.target.value)} className="input" autoComplete="off" />
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

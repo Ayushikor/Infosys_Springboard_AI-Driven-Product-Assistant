@@ -74,7 +74,7 @@ export default function Login() {
       } else {
         setServerError(res.message);
       }
-    } catch (error) {
+    } catch {
       setServerError('Unable to sign in. Please try again.');
     } finally {
       setLoading(false);
@@ -82,10 +82,10 @@ export default function Login() {
   };
 
   return (
-    <div className="grid min-h-screen lg:grid-cols-2">
+    <div className="grid min-h-screen bg-slate-50 lg:grid-cols-2">
 
       {/* Left Branding Panel */}
-      <div className="hidden flex-col justify-between bg-navy-900 p-12 text-white lg:flex">
+      <div className="hidden flex-col justify-between bg-[#172B4D] p-12 text-white lg:flex">
 
         <div className="flex items-center gap-3">
           <img
@@ -95,38 +95,38 @@ export default function Login() {
           />
 
           <div>
-            <p className="text-lg font-bold tracking-wide">
+            <p className="text-lg font-bold tracking-wide text-white">
               Stratov
             </p>
 
-            <p className="text-[10px] uppercase tracking-[0.18em] text-navy-300">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-blue-200">
               Product Intelligence
             </p>
           </div>
         </div>
 
         <div className="max-w-md">
-          <h2 className="text-3xl font-semibold leading-tight">
+          <h2 className="text-3xl font-semibold leading-tight text-white">
             Turn customer feedback into the next release.
           </h2>
 
-          <p className="mt-4 text-navy-300">
+          <p className="mt-4 leading-relaxed text-slate-300">
             Analyze themes, prioritize with RICE, draft PRDs,
             and plan your roadmap. Each product manager gets
             a private workspace.
           </p>
         </div>
 
-        <p className="text-xs text-navy-300">
+        <p className="text-xs text-slate-400">
           Demo authentication. Data is stored locally in your browser.
         </p>
       </div>
 
       {/* Login Form */}
-      <div className="flex items-center justify-center p-6 sm:p-12">
+      <div className="flex items-center justify-center bg-white p-6 sm:p-12">
         <div className="w-full max-w-sm">
 
-          {/* Logo */}
+          {/* Mobile Logo */}
           <div className="mb-6 flex items-center gap-3 lg:hidden">
             <img
               src="/images/Stratovlogo.png"
@@ -135,27 +135,27 @@ export default function Login() {
             />
 
             <div>
-              <p className="text-lg font-bold tracking-wide">
+              <p className="text-lg font-bold tracking-wide text-[#172B4D]">
                 Stratov
               </p>
-              <p className="text-[10px] uppercase tracking-[0.18em] text-navy-400">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
                 Product Intelligence
               </p>
             </div>
           </div>
 
-          <h1 className="text-2xl font-semibold">
+          <h1 className="text-2xl font-bold tracking-tight text-[#172B4D]">
             Welcome back
           </h1>
 
-          <p className="mt-1 text-sm text-navy-500">
+          <p className="mt-1 text-sm text-slate-500">
             Sign in to your workspace.
           </p>
 
           {serverError && (
             <div
               role="alert"
-              className="mt-5 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
+              className="mt-5 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"
             >
               <AlertCircle size={16} className="mt-0.5 shrink-0" />
               {serverError}
@@ -182,7 +182,7 @@ export default function Login() {
 
               <Mail
                 size={16}
-                className="pointer-events-none absolute right-3 top-[38px] text-navy-500"
+                className="pointer-events-none absolute right-3 top-[38px] text-slate-400"
               />
             </div>
 
@@ -202,7 +202,7 @@ export default function Login() {
               <button
                 type="button"
                 onClick={() => setShowPassword((s) => !s)}
-                className="absolute right-3 top-[38px] text-navy-500 hover:text-navy-800"
+                className="absolute right-3 top-[38px] text-slate-400 transition-colors hover:text-blue-600"
                 aria-label={
                   showPassword ? 'Hide password' : 'Show password'
                 }
@@ -217,13 +217,13 @@ export default function Login() {
 
             {/* Remember Me */}
             <div className="flex items-center justify-between">
-              <label className="flex items-center gap-2 text-sm text-navy-600 dark:text-slate-300">
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-600">
                 <input
                   type="checkbox"
                   name="remember"
                   checked={form.remember}
                   onChange={onChange}
-                  className="h-4 w-4 rounded border-slate-300 text-accent focus:ring-accent"
+                  className="h-4 w-4 rounded border-slate-300 text-blue-600 accent-blue-600 focus:ring-2 focus:ring-blue-500"
                 />
                 Remember me
               </label>
@@ -233,17 +233,17 @@ export default function Login() {
             <Button
               type="submit"
               loading={loading}
-              className="w-full"
+              className="w-full !border-blue-600 !bg-blue-600 !text-white hover:!border-blue-700 hover:!bg-blue-700"
             >
               {loading ? 'Signing in…' : 'Sign in'}
             </Button>
           </form>
 
-          <p className="mt-6 text-center text-sm text-navy-500">
+          <p className="mt-6 text-center text-sm text-slate-500">
             New to Stratov?{' '}
             <Link
               to="/register"
-              className="font-medium text-accent hover:text-accent-600"
+              className="font-semibold text-blue-600 transition-colors hover:text-blue-700"
             >
               Create an account
             </Link>

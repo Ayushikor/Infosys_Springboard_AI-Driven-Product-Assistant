@@ -27,6 +27,7 @@ class CompleteAnalysisRequest(BaseModel):
     )
 
     product_name: str = Field(..., min_length=2)
+    run_id: str | None = Field(default=None, min_length=8, max_length=128)
     product_context: str | None = None
 
     business_goals: list[str] = Field(default_factory=list)
@@ -76,3 +77,6 @@ class CompleteAnalysisResult(BaseModel):
     errors: list[str] = Field(default_factory=list)
 
     token_usage: dict[str, Any] = Field(default_factory=dict)
+    stage_timings_seconds: dict[str, float] = Field(
+    default_factory=dict
+)

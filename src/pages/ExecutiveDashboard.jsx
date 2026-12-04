@@ -21,17 +21,17 @@ function MetricCard({ label, value, description, icon: Icon }) {
   return (
     <div className="card p-4">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] font-medium text-navy-500">{label}</p>
-        <span className="rounded-lg bg-[#f0e2d8] p-2 text-[#80503d] dark:bg-[#38251f] dark:text-[#d9b8a5]">
+        <p className="text-[11px] font-medium text-slate-500">{label}</p>
+        <span className="rounded-lg bg-[#EFF6FF] p-2 text-[#2563EB] dark:bg-[#1E3A5F] dark:text-[#BFDBFE]">
           <Icon size={16} />
         </span>
       </div>
 
-      <p className="mt-3 text-2xl font-semibold text-[#211815] dark:text-white">
+      <p className="mt-3 text-2xl font-semibold text-[#172B4D] dark:text-white">
         {value}
       </p>
 
-      <p className="mt-1 text-[10px] text-navy-500">{description}</p>
+      <p className="mt-1 text-[10px] text-slate-500">{description}</p>
     </div>
   );
 }
@@ -39,20 +39,20 @@ function MetricCard({ label, value, description, icon: Icon }) {
 function InsightCard({ title, value, description, icon: Icon }) {
   return (
     <div className="flex items-start gap-3 rounded-xl border border-black/[.07] p-3 dark:border-white/10">
-      <span className="rounded-lg bg-[#f0e2d8] p-2 text-[#80503d] dark:bg-[#38251f] dark:text-[#d9b8a5]">
+      <span className="rounded-lg bg-[#EFF6FF] p-2 text-[#2563EB] dark:bg-[#1E3A5F] dark:text-[#BFDBFE]">
         <Icon size={16} />
       </span>
 
       <div className="min-w-0">
-        <p className="text-[11px] font-semibold text-[#30231e] dark:text-white">
+        <p className="text-[11px] font-semibold text-[#334155] dark:text-white">
           {title}
         </p>
 
-        <p className="mt-1 text-lg font-semibold text-[#80503d] dark:text-[#d9b8a5]">
+        <p className="mt-1 text-lg font-semibold text-[#2563EB] dark:text-[#BFDBFE]">
           {value}
         </p>
 
-        <p className="mt-1 text-[10px] text-navy-500">
+        <p className="mt-1 text-[10px] text-slate-500">
           {description}
         </p>
       </div>
@@ -66,16 +66,16 @@ function ProgressBar({ label, value, total, color }) {
   return (
     <div>
       <div className="mb-1.5 flex items-center justify-between gap-2">
-        <span className="text-[11px] text-[#30231e] dark:text-white">
+        <span className="text-[11px] text-[#334155] dark:text-white">
           {label}
         </span>
 
-        <span className="text-[10px] font-semibold text-navy-500">
+        <span className="text-[10px] font-semibold text-slate-500">
           {value} / {total}
         </span>
       </div>
 
-      <div className="h-2 overflow-hidden rounded-full bg-[#eee5de] dark:bg-white/10">
+      <div className="h-2 overflow-hidden rounded-full bg-[#E2E8F0] dark:bg-white/10">
         <div
           className="h-full rounded-full transition-all"
           style={{
@@ -85,7 +85,7 @@ function ProgressBar({ label, value, total, color }) {
         />
       </div>
 
-      <p className="mt-1 text-right text-[9px] text-navy-500">
+      <p className="mt-1 text-right text-[9px] text-slate-500">
         {percentage}% 
       </p>
     </div>
@@ -165,17 +165,17 @@ export default function ExecutiveDashboard() {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="mb-1 flex items-center gap-2 text-[10px] text-navy-500">
+          <div className="mb-1 flex items-center gap-2 text-[10px] text-slate-500">
             <span>Overview</span>
             <span>›</span>
-            <strong className="text-[#80503d]">Executive</strong>
+            <strong className="text-[#2563EB]">Executive</strong>
           </div>
 
-          <h1 className="text-xl font-semibold tracking-tight text-[#211815] dark:text-white">
+          <h1 className="text-xl font-semibold tracking-tight text-[#172B4D] dark:text-white">
             Executive Overview
           </h1>
 
-          <p className="mt-1 text-xs text-navy-500">
+          <p className="mt-1 text-xs text-slate-500">
             Strategic visibility into customer signals, product health and delivery.
           </p>
         </div>
@@ -191,24 +191,24 @@ export default function ExecutiveDashboard() {
 
       {/* HERO */}
 
-      <section className="overflow-hidden rounded-2xl border border-[#d9c4b5] bg-gradient-to-r from-[#efe0d5] to-[#f8f1eb] p-5 dark:border-white/10 dark:from-[#30231e] dark:to-[#211815]">
+      <section className="overflow-hidden rounded-2xl border border-[#BFDBFE] bg-gradient-to-r from-[#EFF6FF] to-[#F8FAFC] p-5 dark:border-white/10 dark:from-[#334155] dark:to-[#172B4D]">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <span className="text-[9px] font-bold uppercase tracking-[.18em] text-[#80503d] dark:text-[#d9b8a5]">
+            <span className="text-[9px] font-bold uppercase tracking-[.18em] text-[#2563EB] dark:text-[#BFDBFE]">
               Strategic intelligence
             </span>
 
-            <h2 className="mt-2 text-lg font-semibold text-[#30231e] dark:text-white">
+            <h2 className="mt-2 text-lg font-semibold text-[#334155] dark:text-white">
               Product performance at a glance.
             </h2>
 
-            <p className="mt-1 max-w-xl text-[11px] leading-5 text-[#806b60] dark:text-[#c0aca1]">
+            <p className="mt-1 max-w-xl text-[11px] leading-5 text-[#64748B] dark:text-[#94A3B8]">
               Monitor customer sentiment, understand product priorities
               and evaluate roadmap execution using your existing workspace data.
             </p>
           </div>
 
-          <div className="grid h-16 w-16 place-items-center rounded-2xl bg-white/60 text-[#80503d] dark:bg-white/10 dark:text-[#d9b8a5]">
+          <div className="grid h-16 w-16 place-items-center rounded-2xl bg-white/60 text-[#2563EB] dark:bg-white/10 dark:text-[#BFDBFE]">
             <TrendingUp size={30} strokeWidth={1.5} />
           </div>
         </div>
@@ -250,26 +250,26 @@ export default function ExecutiveDashboard() {
 
       <section className="card p-4 sm:p-5">
         <div className="mb-4">
-          <h2 className="text-sm font-semibold text-[#211815] dark:text-white">
+          <h2 className="text-sm font-semibold text-[#172B4D] dark:text-white">
             Customer sentiment overview
           </h2>
 
-          <p className="mt-1 text-[10px] text-navy-500">
+          <p className="mt-1 text-[10px] text-slate-500">
             Sentiment distribution from available feedback records.
           </p>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
-          <div className="flex flex-col justify-center rounded-xl bg-[#f8f1eb] p-4 dark:bg-white/[.04]">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-navy-500">
+          <div className="flex flex-col justify-center rounded-xl bg-[#F8FAFC] p-4 dark:bg-white/[.04]">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
               Positive sentiment rate
             </p>
 
-            <p className="mt-2 text-4xl font-semibold text-[#80503d] dark:text-[#d9b8a5]">
+            <p className="mt-2 text-4xl font-semibold text-[#2563EB] dark:text-[#BFDBFE]">
               {positiveRate}%
             </p>
 
-            <p className="mt-1 text-[10px] text-navy-500">
+            <p className="mt-1 text-[10px] text-slate-500">
               {classified} classified feedback records
             </p>
           </div>
@@ -279,21 +279,21 @@ export default function ExecutiveDashboard() {
               label="Positive"
               value={positive}
               total={classified}
-              color="#78917c"
+              color="#16A34A"
             />
 
             <ProgressBar
               label="Neutral"
               value={neutral}
               total={classified}
-              color="#c9a77f"
+              color="#94A3B8"
             />
 
             <ProgressBar
               label="Negative"
               value={negative}
               total={classified}
-              color="#a85f4c"
+              color="#F43F5E"
             />
           </div>
         </div>
@@ -304,11 +304,11 @@ export default function ExecutiveDashboard() {
       <div className="grid gap-3 xl:grid-cols-2">
         <section className="card p-4 sm:p-5">
           <div className="mb-4">
-            <h2 className="text-sm font-semibold text-[#211815] dark:text-white">
+            <h2 className="text-sm font-semibold text-[#172B4D] dark:text-white">
               Product portfolio health
             </h2>
 
-            <p className="mt-1 text-[10px] text-navy-500">
+            <p className="mt-1 text-[10px] text-slate-500">
               Feature delivery status based on recorded feature states.
             </p>
           </div>
@@ -334,14 +334,14 @@ export default function ExecutiveDashboard() {
               label="Feature completion"
               value={completedFeatures}
               total={features.length}
-              color="#78917c"
+              color="#16A34A"
             />
           </div>
 
           <div className="mt-4 flex justify-end">
             <Link
               to="/prioritization"
-              className="text-[10px] font-semibold text-[#80503d] dark:text-[#d9b8a5]"
+              className="text-[10px] font-semibold text-[#2563EB] dark:text-[#BFDBFE]"
             >
               View product portfolio →
             </Link>
@@ -350,11 +350,11 @@ export default function ExecutiveDashboard() {
 
         <section className="card p-4 sm:p-5">
           <div className="mb-4">
-            <h2 className="text-sm font-semibold text-[#211815] dark:text-white">
+            <h2 className="text-sm font-semibold text-[#172B4D] dark:text-white">
               Roadmap execution
             </h2>
 
-            <p className="mt-1 text-[10px] text-navy-500">
+            <p className="mt-1 text-[10px] text-slate-500">
               Current state of recorded roadmap initiatives.
             </p>
           </div>
@@ -380,14 +380,14 @@ export default function ExecutiveDashboard() {
               label="Roadmap completion"
               value={completedRoadmap}
               total={roadmap.length}
-              color="#78917c"
+              color="#16A34A"
             />
           </div>
 
           <div className="mt-4 flex justify-end">
             <Link
               to="/roadmap"
-              className="text-[10px] font-semibold text-[#80503d] dark:text-[#d9b8a5]"
+              className="text-[10px] font-semibold text-[#2563EB] dark:text-[#BFDBFE]"
             >
               View roadmap →
             </Link>
@@ -399,11 +399,11 @@ export default function ExecutiveDashboard() {
 
       <section className="card p-4 sm:p-5">
         <div className="mb-4">
-          <h2 className="text-sm font-semibold text-[#211815] dark:text-white">
+          <h2 className="text-sm font-semibold text-[#172B4D] dark:text-white">
             Leading customer themes
           </h2>
 
-          <p className="mt-1 text-[10px] text-navy-500">
+          <p className="mt-1 text-[10px] text-slate-500">
             Most frequently observed topics in customer feedback.
           </p>
         </div>
@@ -418,18 +418,18 @@ export default function ExecutiveDashboard() {
               return (
                 <div key={theme.name || index}>
                   <div className="mb-1.5 flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-[#30231e] dark:text-white">
+                    <span className="text-[11px] font-medium text-[#334155] dark:text-white">
                       {theme.name}
                     </span>
 
-                    <span className="text-[10px] text-navy-500">
+                    <span className="text-[10px] text-slate-500">
                       {theme.count} records
                     </span>
                   </div>
 
-                  <div className="h-2 overflow-hidden rounded-full bg-[#eee5de] dark:bg-white/10">
+                  <div className="h-2 overflow-hidden rounded-full bg-[#E2E8F0] dark:bg-white/10">
                     <div
-                      className="h-full rounded-full bg-[#80503d] dark:bg-[#d9b8a5]"
+                      className="h-full rounded-full bg-[#2563EB] dark:bg-[#BFDBFE]"
                       style={{ width: `${percentage}%` }}
                     />
                   </div>
@@ -438,13 +438,13 @@ export default function ExecutiveDashboard() {
             })}
           </div>
         ) : (
-          <p className="py-8 text-center text-xs text-navy-500">
+          <p className="py-8 text-center text-xs text-slate-500">
             No customer themes available.
           </p>
         )}
 
         {topTheme && (
-          <div className="mt-4 rounded-lg bg-[#f8f1eb] p-3 text-[10px] text-[#80503d] dark:bg-white/[.04] dark:text-[#d9b8a5]">
+          <div className="mt-4 rounded-lg bg-[#F8FAFC] p-3 text-[10px] text-[#2563EB] dark:bg-white/[.04] dark:text-[#BFDBFE]">
             <Sparkles size={13} className="mr-2 inline" />
             Leading observed theme: <strong>{topTheme.name}</strong>
           </div>
@@ -456,18 +456,18 @@ export default function ExecutiveDashboard() {
       <section className="card p-4 sm:p-5">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-[#211815] dark:text-white">
+            <h2 className="text-sm font-semibold text-[#172B4D] dark:text-white">
               Roadmap snapshot
             </h2>
 
-            <p className="mt-1 text-[10px] text-navy-500">
+            <p className="mt-1 text-[10px] text-slate-500">
               Recent product initiatives.
             </p>
           </div>
 
           <Link
             to="/roadmap"
-            className="text-[10px] font-semibold text-[#80503d] dark:text-[#d9b8a5]"
+            className="text-[10px] font-semibold text-[#2563EB] dark:text-[#BFDBFE]"
           >
             Full roadmap →
           </Link>
@@ -480,28 +480,28 @@ export default function ExecutiveDashboard() {
                 key={item.id || index}
                 className="flex items-center gap-3 border-b border-black/[.05] pb-3 last:border-0 last:pb-0 dark:border-white/[.06]"
               >
-                <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#f0e2d8] text-[#80503d] dark:bg-[#38251f] dark:text-[#d9b8a5]">
+                <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#EFF6FF] text-[#2563EB] dark:bg-[#1E3A5F] dark:text-[#BFDBFE]">
                   <Map size={16} />
                 </div>
 
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-semibold text-[#30231e] dark:text-white">
+                  <p className="truncate text-xs font-semibold text-[#334155] dark:text-white">
                     {item.name || item.title || `Initiative ${index + 1}`}
                   </p>
 
-                  <p className="mt-1 text-[10px] text-navy-500">
+                  <p className="mt-1 text-[10px] text-slate-500">
                     {item.targetDate || item.target_date || 'Target date not specified'}
                   </p>
                 </div>
 
-                <span className="rounded-full bg-[#f0e2d8] px-2.5 py-1 text-[9px] font-semibold text-[#80503d] dark:bg-[#38251f] dark:text-[#d9b8a5]">
+                <span className="rounded-full bg-[#EFF6FF] px-2.5 py-1 text-[9px] font-semibold text-[#2563EB] dark:bg-[#1E3A5F] dark:text-[#BFDBFE]">
                   {item.status || 'Planned'}
                 </span>
               </div>
             ))}
           </div>
         ) : (
-          <p className="py-8 text-center text-xs text-navy-500">
+          <p className="py-8 text-center text-xs text-slate-500">
             No roadmap initiatives available.
           </p>
         )}
@@ -509,7 +509,7 @@ export default function ExecutiveDashboard() {
 
       {/* REPORT CTA */}
 
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#d9c4b5] bg-[#f3e8df] px-4 py-4 text-[#634638] dark:border-white/10 dark:bg-white/[.04] dark:text-[#d9b8a5]">
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-4 py-4 text-[#2563EB] dark:border-white/10 dark:bg-white/[.04] dark:text-[#BFDBFE]">
         <div className="flex items-center gap-2">
           <BarChart3 size={17} />
 

@@ -1,189 +1,541 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  :root {
-    color-scheme: light;
-    --app-bg: #f7f2ed;
-    --surface: #fffdfa;
-    --surface-muted: #f2eae3;
-    --line: #e8ddd4;
-    --ink: #2d211c;
-    --muted: #89776d;
-    --accent: #8b523d;
-  }
+/* =========================================================
+   STRATOV | CORPORATE UI THEME
+   Palette: navy, white, slate and blue
+   Font: Inter
+========================================================= */
 
-  html { @apply antialiased; }
-  body {
-    @apply min-h-screen text-navy-900;
-    background: var(--app-bg);
-    color: var(--ink);
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-  }
-  body, button, input, textarea, select { font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
-  ::selection { background: #e9cdbd; color: #38251f; }
-  * { scrollbar-width: thin; scrollbar-color: #cdb9ac transparent; }
-  *::-webkit-scrollbar { width: 8px; height: 8px; }
-  *::-webkit-scrollbar-thumb { background: #cdb9ac; border-radius: 999px; }
-  *::-webkit-scrollbar-track { background: transparent; }
-
-  .dark {
-    color-scheme: dark;
-    --app-bg: #100d0c;
-    --surface: #191311;
-    --surface-muted: #241a16;
-    --line: #382923;
-    --ink: #f4ece6;
-    --muted: #b6a196;
-    --accent: #c18b70;
-  }
-  .dark body { background: var(--app-bg); color: var(--ink); }
-}
-
-@layer components {
-  .card {
-    @apply rounded-2xl border bg-white shadow-card dark:bg-navy-800;
-    border-color: var(--line);
-    background: var(--surface);
-  }
-  .input {
-    @apply w-full rounded-xl border px-3 py-2.5 text-sm outline-none transition;
-    border-color: var(--line);
-    background: var(--surface);
-    color: var(--ink);
-  }
-  .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(139, 82, 61, .12); }
-  .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-60;
-    background: #80503d;
-    box-shadow: 0 2px 5px rgba(83, 49, 35, .14);
-  }
-  .btn-primary:hover { background: #6e4030; transform: translateY(-1px); }
-  .btn-outline {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm font-medium transition;
-    border-color: var(--line);
-    background: var(--surface);
-    color: var(--ink);
-  }
-  .btn-outline:hover { background: var(--surface-muted); border-color: #d4b9a8; }
-  .btn-ghost { @apply inline-flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-medium transition; color: var(--muted); }
-  .btn-ghost:hover { background: var(--surface-muted); color: var(--ink); }
-}
-
-@layer utilities {
-  .text-navy-500 { color: var(--muted); }
-  .border-slate-200\/70 { border-color: var(--line); }
-}
-
-
-/* Stratov visual system: warm editorial frame + frosted navigation */
 :root {
-  --stratov-shell: #68483c;
-  --stratov-accent: #80503d;
-  --stratov-copper: #bd8b70;
+  color-scheme: light;
+  --app-bg: #F5F7FA;
+  --surface: #FFFFFF;
+  --surface-muted: #F1F5F9;
+  --line: #E2E8F0;
+  --ink: #172B4D;
+  --muted: #64748B;
+  --accent: #2563EB;
+  --accent-hover: #1D4ED8;
+  --accent-soft: #EFF6FF;
+  --stratov-shell: #172B4D;
+  --stratov-sidebar: #FFFFFF;
 }
+
 .dark {
-  --stratov-shell: #68483c;
+  color-scheme: dark;
+  --app-bg: #0F172A;
+  --surface: #172033;
+  --surface-muted: #1E293B;
+  --line: #334155;
+  --ink: #F1F5F9;
+  --muted: #94A3B8;
+  --accent: #60A5FA;
+  --accent-hover: #93C5FD;
+  --accent-soft: #1E3A5F;
+  --stratov-shell: #0B1220;
+  --stratov-sidebar: #111C30;
 }
+
+/* Base reset and typography */
+html {
+  min-height: 100%;
+  font-family: 'Inter', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  background: var(--app-bg);
+  color: var(--ink);
+  font-family: 'Inter', Arial, sans-serif;
+  font-size: 14px;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+}
+
+#root {
+  min-height: 100vh;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+img,
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+::selection {
+  background: #DBEAFE;
+  color: #172B4D;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #CBD5E1 transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dark body {
+  background: var(--app-bg);
+  color: var(--ink);
+}
+
+/* =========================================================
+   REUSABLE COMPONENT CLASSES
+========================================================= */
+
+.card {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  outline: none;
+  background: var(--surface);
+  color: var(--ink);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.input::placeholder {
+  color: var(--muted);
+}
+
+.input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid #2563EB;
+  border-radius: 8px;
+  padding: 10px 16px;
+  background: #2563EB;
+  color: #FFFFFF;
+  font-weight: 600;
+  transition: background 0.18s ease, transform 0.18s ease;
+}
+
+.btn-primary:hover {
+  background: #1D4ED8;
+  transform: translateY(-1px);
+}
+
+.btn-primary:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.btn-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 14px;
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.btn-outline:hover {
+  background: var(--surface-muted);
+}
+
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.btn-ghost:hover {
+  background: var(--surface-muted);
+  color: var(--ink);
+}
+
+/* =========================================================
+   STRATOV APPLICATION FRAME
+========================================================= */
+
 .stratov-stage {
   display: flex;
+  min-height: 100vh;
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background:
-    radial-gradient(ellipse at 50% 0%, rgba(220,185,161,.18), transparent 42%),
-    var(--stratov-shell);
+  background: var(--stratov-shell);
 }
+
 .stratov-window {
   display: flex;
   width: min(100%, 1760px);
   height: calc(100vh - 48px);
   min-height: 620px;
   overflow: hidden;
-  border: 1px solid rgba(255,255,255,.28);
-  border-radius: 20px;
-  background: rgba(255,253,250,.91);
-  box-shadow: 0 22px 70px rgba(30,16,10,.22), 0 2px 8px rgba(30,16,10,.10);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 20px 60px rgba(2, 8, 23, 0.18);
   isolation: isolate;
 }
-.dark .stratov-window {
-  border-color: rgba(255,255,255,.12);
-  background: rgba(8,8,8,.96);
-  box-shadow: 0 22px 70px rgba(0,0,0,.42), 0 2px 8px rgba(0,0,0,.3);
-}
+
 .stratov-sidebar {
   width: 100%;
-  border-right: 1px solid rgba(93,65,51,.13);
-  background: rgba(255,250,246,.62);
-  -webkit-backdrop-filter: blur(28px) saturate(145%);
-  backdrop-filter: blur(28px) saturate(145%);
+  border-right: 1px solid var(--line);
+  background: var(--stratov-sidebar);
+  color: #334155;
 }
+
 .dark .stratov-sidebar {
-  border-right-color: rgba(255,255,255,.09);
-  background: rgba(0,0,0,.76);
-  -webkit-backdrop-filter: blur(30px) saturate(130%);
-  backdrop-filter: blur(30px) saturate(130%);
+  color: #CBD5E1;
 }
+
 .stratov-mark {
-  background: linear-gradient(145deg,#9b654b,#563426);
-  box-shadow: 0 3px 12px rgba(83,49,35,.22), inset 0 1px 0 rgba(255,255,255,.3);
-}
-.dark .stratov-mark {
-  background: linear-gradient(145deg,#f4eee8,#c9b9ae);
-  color: #17110f;
-}
-.stratov-navlink { color: #332720; }
-.dark .stratov-navlink { color: #ded6d0; }
-.stratov-navlink:hover { background: rgba(139,82,61,.09); }
-.dark .stratov-navlink:hover { background: rgba(255,255,255,.07); }
-.stratov-navlink.is-active {
-  color: #2e2019;
-  background: linear-gradient(100deg,rgba(190,143,117,.68),rgba(190,143,117,.48));
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 2px 7px rgba(80,48,33,.06);
-}
-.dark .stratov-navlink.is-active {
-  color: #f8eee8;
-  background: linear-gradient(100deg,rgba(186,133,108,.92),rgba(133,89,69,.82));
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.14);
-}
-.sidebar-icon-btn {
-  color: #8b776b;
-  border-radius: 8px;
-}
-.sidebar-icon-btn:hover { background: rgba(139,82,61,.10); }
-.dark .sidebar-icon-btn { color: #b9a69a; }
-.stratov-profile { background: rgba(224,204,190,.25); }
-.dark .stratov-profile { background: rgba(255,255,255,.075); }
-.stratov-main { background: transparent; }
-.dark .stratov-main { background: transparent; }
-.card {
-  border-color: rgba(115,82,64,.16);
-  box-shadow: 0 1px 5px rgba(55,35,25,.035);
-}
-.dark .card {
-  border-color: rgba(255,255,255,.13);
+  background: #2563EB;
+  color: #FFFFFF;
   box-shadow: none;
 }
+
+.stratov-navlink {
+  border-radius: 8px;
+  color: #475569;
+  transition: color 0.18s ease, background 0.18s ease;
+}
+
+.stratov-navlink:hover {
+  background: #F1F5F9;
+  color: #1D4ED8;
+}
+
+.stratov-navlink.is-active {
+  background: #EFF6FF;
+  box-shadow: inset 3px 0 0 #2563EB;
+  color: #1D4ED8;
+  font-weight: 600;
+}
+
+.dark .stratov-navlink {
+  color: #CBD5E1;
+}
+
+.dark .stratov-navlink:hover {
+  background: #1E293B;
+  color: #FFFFFF;
+}
+
+.dark .stratov-navlink.is-active {
+  background: #1E3A5F;
+  box-shadow: inset 3px 0 0 #60A5FA;
+  color: #BFDBFE;
+}
+
+.sidebar-icon-btn {
+  border-radius: 8px;
+  color: #64748B;
+}
+
+.sidebar-icon-btn:hover {
+  background: #EFF6FF;
+  color: #1D4ED8;
+}
+
+.stratov-profile {
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  background: #F1F5F9;
+}
+
+.dark .stratov-profile {
+  border-color: #334155;
+  background: #1E293B;
+}
+
+.stratov-main {
+  background: var(--app-bg);
+  color: var(--ink);
+}
+
+.stratov-main h1,
+.stratov-main h2,
+.stratov-main h3 {
+  color: var(--ink);
+  letter-spacing: -0.02em;
+}
+
+/* Topbar */
+.stratov-main header {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.stratov-main header button {
+  color: var(--muted);
+}
+
+.dark .stratov-main header {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+/* =========================================================
+   DATASET / AI ANALYSIS PANELS
+========================================================= */
+
+.dataset-selected,
+.selected-dataset,
+.analysis-progress,
+.analysis-status,
+.agent-status,
+.agent-card,
+.analysis-agent-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: none;
+}
+
+/* Notification surfaces */
+.notification-panel,
+.notification-dropdown,
+.notifications-dropdown {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 12px 35px rgba(15, 23, 42, 0.12);
+}
+
+.notification-panel-header,
+.notification-header {
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.notification-item,
+.notification-row {
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.notification-item:hover,
+.notification-row:hover {
+  background: var(--surface-muted);
+}
+
+.notification-unread-dot,
+.unread-dot {
+  background: var(--accent);
+}
+
+.notification-footer {
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.notification-badge,
+.notification-count,
+.notification-count-badge {
+  background: var(--accent);
+  color: #FFFFFF;
+}
+
+.dark .notification-panel,
+.dark .notification-dropdown,
+.dark .notifications-dropdown,
+.dark .notification-panel-header,
+.dark .notification-header,
+.dark .notification-item,
+.dark .notification-row,
+.dark .notification-footer {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.dark .notification-item:hover,
+.dark .notification-row:hover {
+  background: var(--surface-muted);
+}
+
+/* =========================================================
+   TABLES, CHARTS AND STATUS
+========================================================= */
+
+table {
+  border-collapse: collapse;
+}
+
+th {
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-weight: 600;
+}
+
+td,
+th {
+  border-bottom: 1px solid var(--line);
+}
+
+.chart-container {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.badge-success {
+  background: #DCFCE7;
+  color: #15803D;
+}
+
+.badge-warning {
+  background: #FEF3C7;
+  color: #B45309;
+}
+
+.badge-danger {
+  background: #FEE2E2;
+  color: #B91C1C;
+}
+
+.badge-info {
+  background: #DBEAFE;
+  color: #1D4ED8;
+}
+
+/* Utility class retained by existing components */
+.text-navy-500 {
+  color: var(--muted);
+}
+
+.border-slate-200\/70 {
+  border-color: var(--line);
+}
+
+/* =========================================================
+   RESPONSIVE AND PRINT
+========================================================= */
+
 @media (max-width: 1023px) {
-  .stratov-stage { padding: 0; }
-  .stratov-window { height: 100vh; min-height: 0; border-radius: 0; border: 0; }
+  .stratov-stage {
+    padding: 0;
+  }
+
+  .stratov-window {
+    height: 100vh;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+  }
 }
+
 @media (max-width: 640px) {
-  .stratov-main { padding-left: 14px; padding-right: 14px; }
+  .stratov-main {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
 }
+
 @media print {
-  .stratov-stage { display:block; padding:0; background:white; }
-  .stratov-window { width:100%; height:auto; min-height:0; border:0; border-radius:0; box-shadow:none; }
-  .stratov-sidebar, header { display:none !important; }
-  .stratov-main { overflow:visible !important; padding:0 !important; }
+  .stratov-stage {
+    display: block;
+    padding: 0;
+    background: #FFFFFF;
+  }
+
+  .stratov-window {
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .stratov-sidebar,
+  header {
+    display: none !important;
+  }
+
+  .stratov-main {
+    overflow: visible !important;
+    padding: 0 !important;
+  }
 }
 
 
-/* Final surface override: prevent legacy navy utility classes from tinting cards blue. */
-.card {
-  background: var(--surface) !important;
+
+/* Strategy report: cool corporate palette */
+.strategy-report-hero {
+  background: linear-gradient(120deg, #172B4D 0%, #1E40AF 100%);
+  color: #FFFFFF;
 }
-.dark .card {
-  background: var(--surface) !important;
+.strategy-report-panel {
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.strategy-report-recommendation {
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+}
+.dark .strategy-report-recommendation {
+  border-color: var(--line);
+  background: var(--surface-muted);
 }

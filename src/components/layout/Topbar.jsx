@@ -54,7 +54,7 @@ const LABELS = Object.fromEntries(
 
 );
 
-const POLL_INTERVAL = 30000;
+const POLL_INTERVAL = 60000;
 
 function extractData(response) {
 
@@ -108,11 +108,11 @@ function extractUnreadCount(response) {
 
   return (
 
-    data?.count ??
-
     data?.unreadCount ??
 
     data?.unread ??
+
+    data?.count ??
 
     0
 
@@ -241,51 +241,18 @@ export default function Topbar({ onMenuClick }) {
 
     try {
 
-      const [
+      // The notifications endpoint already returns unreadCount. One request
+      // replaces the previous pair of identical-purpose requests.
+      const notificationResponse = await apiClient.notifications.getAll(50);
 
-        notificationResponse,
-
-        unreadResponse,
-
-      ] = await Promise.all([
-
-        apiClient.notifications.getAll(50),
-
-        apiClient.notifications.getUnreadCount(),
-
-      ]);
-
-      if (
-
-        notificationResponse?.success === false ||
-
-        unreadResponse?.success === false
-
-      ) {
-
+      if (notificationResponse?.success === false) {
         throw new Error(
-
-          notificationResponse?.message ||
-
-            unreadResponse?.message ||
-
-            "Unable to load notifications."
-
+          notificationResponse?.message || "Unable to load notifications."
         );
-
       }
 
-      setNotifications(
-
-        extractNotifications(notificationResponse)
-
-      );
-
-      setUnreadCount(
-
-        Number(extractUnreadCount(unreadResponse)) || 0
-
-      );
+      setNotifications(extractNotifications(notificationResponse));
+      setUnreadCount(Number(extractUnreadCount(notificationResponse)) || 0);
 
       setNotificationError("");
 
@@ -311,33 +278,80 @@ export default function Topbar({ onMenuClick }) {
 
   };
 
-  // Fetch on login/user change and poll periodically.
-
+  // Notifications are temporary. Clear persisted notifications on EVERY
+  // application load (including a browser refresh), then fetch only notifications
+  // generated during the current working session.
   useEffect(() => {
-
     if (!user?.id) {
-
       setNotifications([]);
-
       setUnreadCount(0);
-
       setNotificationError("");
-
       return undefined;
-
     }
 
-    fetchNotifications(true);
+    let active = true;
 
-    const interval = setInterval(() => {
+    const initialiseNotifications = async () => {
+      try {
+        // DELETE /api/notifications clears the user's previously persisted alerts.
+        const clearResponse = await apiClient.notifications.clearAll();
 
-      fetchNotifications(false);
+        if (clearResponse?.success === false) {
+          throw new Error(
+            clearResponse?.message || "Could not clear previous notifications."
+          );
+        }
 
-    }, POLL_INTERVAL);
+        if (active) {
+          setNotifications([]);
+          setUnreadCount(0);
+          await fetchNotifications(true);
+        }
+      } catch (error) {
+        console.error("Could not initialise notification session:", error);
+        if (active) {
+          setNotifications([]);
+          setUnreadCount(0);
+          setNotificationError(
+            error.message || "Unable to initialise notifications."
+          );
+        }
+      }
+    };
 
-    return () => clearInterval(interval);
+    initialiseNotifications();
 
+    // Notifications created while the user is working can appear during this
+    // session. They are removed automatically on the next reload.
+    const poll = () => {
+      if (document.visibilityState === "visible" && active) {
+        fetchNotifications(false);
+      }
+    };
+
+    const interval = window.setInterval(poll, POLL_INTERVAL);
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") poll();
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
   }, [user?.id]);
+
+  const handleLogout = async () => {
+    try {
+      await apiClient.notifications.clearAll();
+    } catch (error) {
+      console.warn("Could not clear temporary notifications on sign out:", error);
+    }
+    setNotifications([]);
+    setUnreadCount(0);
+    await logout();
+  };
 
   // ---------------------------------------------------------
 
@@ -701,7 +715,7 @@ export default function Topbar({ onMenuClick }) {
 
           aria-label="Breadcrumb"
 
-          className="mb-1 hidden items-center gap-2 text-[10px] font-medium capitalize tracking-wide text-[#a18b7e] sm:flex"
+          className="mb-1 hidden items-center gap-2 text-[10px] font-medium capitalize tracking-wide text-[#64748B] sm:flex"
 
         >
 
@@ -709,7 +723,7 @@ export default function Topbar({ onMenuClick }) {
 
             to="/dashboard"
 
-            className="hover:text-[#80503d]"
+            className="hover:text-[#2563EB]"
 
           >
 
@@ -727,7 +741,7 @@ export default function Topbar({ onMenuClick }) {
 
             >
 
-              <span className="text-[#c8b6aa]">
+              <span className="text-[#CBD5E1]">
 
                 /
 
@@ -739,7 +753,7 @@ export default function Topbar({ onMenuClick }) {
 
                   index === crumbs.length - 1
 
-                    ? "font-semibold text-[#755547] dark:text-[#e5bba5]"
+                    ? "font-semibold text-[#1D4ED8] dark:text-[#93C5FD]"
 
                     : ""
 
@@ -757,7 +771,7 @@ export default function Topbar({ onMenuClick }) {
 
         </nav>
 
-        <h1 className="truncate text-[17px] font-semibold tracking-tight text-[#2d211c] dark:text-[#f4ece6]">
+        <h1 className="truncate text-[17px] font-semibold tracking-tight text-[#172B4D] dark:text-[#F1F5F9]">
 
           {title}
 
@@ -779,7 +793,7 @@ export default function Topbar({ onMenuClick }) {
 
           size={15}
 
-          className="absolute left-3 top-1/2 -translate-y-1/2 text-[#9c887c]"
+          className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]"
 
         />
 
@@ -795,13 +809,13 @@ export default function Topbar({ onMenuClick }) {
 
           placeholder="Search your workspace..."
 
-          className="h-10 w-full rounded-xl border border-black/10 bg-white/55 pl-9 pr-12 text-xs text-[#392820] outline-none transition placeholder:text-[#ad9a8e] focus:border-[#b88b73] focus:ring-2 focus:ring-[#b88b73]/15 dark:border-white/10 dark:bg-white/[.045] dark:text-[#f4ece6]"
+          className="h-10 w-full rounded-xl border border-black/10 bg-white/55 pl-9 pr-12 text-xs text-[#334155] outline-none transition placeholder:text-[#94A3B8] focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 dark:border-white/10 dark:bg-white/[.045] dark:text-[#F1F5F9]"
 
           aria-label="Global search"
 
         />
 
-        <span className="absolute right-2.5 top-1/2 flex -translate-y-1/2 items-center gap-1 rounded-md border border-[#e5d9d0] bg-white px-1.5 py-1 text-[9px] text-[#9c887c] dark:border-[#49362d] dark:bg-[#30221c]">
+        <span className="absolute right-2.5 top-1/2 flex -translate-y-1/2 items-center gap-1 rounded-md border border-[#E2E8F0] bg-white px-1.5 py-1 text-[9px] text-[#64748B] dark:border-[#334155] dark:bg-[#1E293B]">
 
           <Command size={10} /> K
 
@@ -833,7 +847,7 @@ export default function Topbar({ onMenuClick }) {
 
           }}
 
-          className="relative rounded-xl p-2.5 text-[#806b60] transition hover:bg-[#f4ebe4] dark:text-[#c7b4a8] dark:hover:bg-[#2a1e19]"
+          className="relative rounded-xl p-2.5 text-[#64748B] transition hover:bg-[#F1F5F9] dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
 
           aria-label={`Notifications${
 
@@ -855,7 +869,7 @@ export default function Topbar({ onMenuClick }) {
 
           {unreadCount > 0 && (
 
-            <span className="absolute -right-0.5 -top-0.5 flex min-h-[17px] min-w-[17px] items-center justify-center rounded-full bg-[#a45f43] px-1 text-[9px] font-bold text-white ring-2 ring-[#fffdfa] dark:ring-[#191311]">
+            <span className="absolute -right-0.5 -top-0.5 flex min-h-[17px] min-w-[17px] items-center justify-center rounded-full bg-[#2563EB] px-1 text-[9px] font-bold text-white ring-2 ring-[#FFFFFF] dark:ring-[#172033]">
 
               {unreadCount > 99
 
@@ -871,21 +885,21 @@ export default function Topbar({ onMenuClick }) {
 
         {notificationOpen && (
 
-          <div className="absolute right-0 top-full z-50 mt-3 w-[min(92vw,390px)] overflow-hidden rounded-2xl border border-black/10 bg-[#fffdfa] shadow-2xl dark:border-white/10 dark:bg-[#211815]">
+          <div className="absolute right-0 top-full z-50 mt-3 w-[min(92vw,390px)] overflow-hidden rounded-2xl border border-black/10 bg-[#FFFFFF] shadow-2xl dark:border-white/10 dark:bg-[#172033]">
 
             {/* HEADER */}
 
-            <div className="flex items-center justify-between border-b border-[#eee5de] px-4 py-3 dark:border-white/10">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] px-4 py-3 dark:border-white/10">
 
               <div>
 
-                <h2 className="text-sm font-semibold text-[#392820] dark:text-[#f4ece6]">
+                <h2 className="text-sm font-semibold text-[#334155] dark:text-[#F1F5F9]">
 
                   Notifications
 
                 </h2>
 
-                <p className="mt-0.5 text-[10px] text-[#9c887c]">
+                <p className="mt-0.5 text-[10px] text-[#64748B]">
 
                   {unreadCount > 0
 
@@ -915,7 +929,7 @@ export default function Topbar({ onMenuClick }) {
 
                     title="Mark all as read"
 
-                    className="rounded-lg p-2 text-[#806b60] transition hover:bg-[#f4ebe4] dark:hover:bg-[#30221c]"
+                    className="rounded-lg p-2 text-[#64748B] transition hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B]"
 
                   >
 
@@ -933,7 +947,7 @@ export default function Topbar({ onMenuClick }) {
 
                   }
 
-                  className="rounded-lg p-2 text-[#806b60] transition hover:bg-[#f4ebe4] dark:hover:bg-[#30221c]"
+                  className="rounded-lg p-2 text-[#64748B] transition hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B]"
 
                   aria-label="Close notifications"
 
@@ -953,7 +967,7 @@ export default function Topbar({ onMenuClick }) {
 
               {notificationsLoading && (
 
-                <div className="flex items-center justify-center gap-2 py-10 text-xs text-[#9c887c]">
+                <div className="flex items-center justify-center gap-2 py-10 text-xs text-[#64748B]">
 
                   <Loader2
 
@@ -989,7 +1003,7 @@ export default function Topbar({ onMenuClick }) {
 
                       }
 
-                      className="mt-3 rounded-lg border border-[#d8c4b6] px-3 py-2 text-xs text-[#80503d] hover:bg-[#f4ebe4] dark:border-[#49362d] dark:text-[#d8b5a1]"
+                      className="mt-3 rounded-lg border border-[#CBD5E1] px-3 py-2 text-xs text-[#2563EB] hover:bg-[#F1F5F9] dark:border-[#334155] dark:text-[#93C5FD]"
 
                     >
 
@@ -1009,19 +1023,19 @@ export default function Topbar({ onMenuClick }) {
 
                   <div className="flex flex-col items-center justify-center px-5 py-10 text-center">
 
-                    <div className="mb-3 grid h-12 w-12 place-items-center rounded-full bg-[#f4ebe4] text-[#a78570] dark:bg-[#30221c]">
+                    <div className="mb-3 grid h-12 w-12 place-items-center rounded-full bg-[#F1F5F9] text-[#2563EB] dark:bg-[#1E293B]">
 
                       <Bell size={20} />
 
                     </div>
 
-                    <p className="text-sm font-medium text-[#392820] dark:text-[#f4ece6]">
+                    <p className="text-sm font-medium text-[#334155] dark:text-[#F1F5F9]">
 
                       No notifications yet
 
                     </p>
 
-                    <p className="mt-1 text-xs text-[#9c887c]">
+                    <p className="mt-1 text-xs text-[#64748B]">
 
                       Notifications will appear here when events occur.
 
@@ -1047,11 +1061,11 @@ export default function Topbar({ onMenuClick }) {
 
                       key={notification.id}
 
-                      className={`group flex gap-3 border-b border-[#eee5de] px-4 py-3 transition hover:bg-[#f8f1eb] dark:border-white/[.06] dark:hover:bg-[#30221c] ${
+                      className={`group flex gap-3 border-b border-[#E2E8F0] px-4 py-3 transition hover:bg-[#F8FAFC] dark:border-white/[.06] dark:hover:bg-[#1E293B] ${
 
                         !isRead
 
-                          ? "bg-[#f8f1eb]/70 dark:bg-[#30221c]/50"
+                          ? "bg-[#F8FAFC]/70 dark:bg-[#1E293B]/50"
 
                           : ""
 
@@ -1079,7 +1093,7 @@ export default function Topbar({ onMenuClick }) {
 
                           {!isRead ? (
 
-                            <span className="block h-2 w-2 rounded-full bg-[#a45f43]" />
+                            <span className="block h-2 w-2 rounded-full bg-[#2563EB]" />
 
                           ) : (
 
@@ -1091,7 +1105,7 @@ export default function Topbar({ onMenuClick }) {
 
                         <div className="min-w-0 flex-1">
 
-                          <p className="text-xs font-semibold text-[#392820] dark:text-[#f4ece6]">
+                          <p className="text-xs font-semibold text-[#334155] dark:text-[#F1F5F9]">
 
                             {notification.title ||
 
@@ -1099,7 +1113,7 @@ export default function Topbar({ onMenuClick }) {
 
                           </p>
 
-                          <p className="mt-1 break-words text-xs leading-5 text-[#806b60] dark:text-[#c7b4a8]">
+                          <p className="mt-1 break-words text-xs leading-5 text-[#64748B] dark:text-[#94A3B8]">
 
                             {notification.message ||
 
@@ -1111,7 +1125,7 @@ export default function Topbar({ onMenuClick }) {
 
                           </p>
 
-                          <p className="mt-1.5 text-[10px] text-[#a18b7e]">
+                          <p className="mt-1.5 text-[10px] text-[#64748B]">
 
                             {formatNotificationDate(
 
@@ -1145,7 +1159,7 @@ export default function Topbar({ onMenuClick }) {
 
                             title="Mark as read"
 
-                            className="rounded-lg p-1.5 text-[#806b60] hover:bg-white dark:hover:bg-[#211815]"
+                            className="rounded-lg p-1.5 text-[#64748B] hover:bg-white dark:hover:bg-[#172033]"
 
                           >
 
@@ -1169,7 +1183,7 @@ export default function Topbar({ onMenuClick }) {
 
                           title="Delete notification"
 
-                          className="rounded-lg p-1.5 text-[#9c887c] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10 dark:hover:text-rose-300"
+                          className="rounded-lg p-1.5 text-[#64748B] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10 dark:hover:text-rose-300"
 
                         >
 
@@ -1193,7 +1207,7 @@ export default function Topbar({ onMenuClick }) {
 
               notifications.length > 0 && (
 
-                <div className="flex items-center justify-between border-t border-[#eee5de] px-4 py-2.5 dark:border-white/10">
+                <div className="flex items-center justify-between border-t border-[#E2E8F0] px-4 py-2.5 dark:border-white/10">
 
                   <button
 
@@ -1203,7 +1217,7 @@ export default function Topbar({ onMenuClick }) {
 
                     }
 
-                    className="text-[10px] font-medium text-[#80503d] hover:underline dark:text-[#d8b5a1]"
+                    className="text-[10px] font-medium text-[#2563EB] hover:underline dark:text-[#93C5FD]"
 
                   >
 
@@ -1211,7 +1225,7 @@ export default function Topbar({ onMenuClick }) {
 
                   </button>
 
-                  <span className="text-[10px] text-[#a18b7e]">
+                  <span className="text-[10px] text-[#64748B]">
 
                     Showing latest {notifications.length}
 
@@ -1231,7 +1245,7 @@ export default function Topbar({ onMenuClick }) {
 
       <button
 
-        className="rounded-xl p-2.5 text-[#806b60] transition hover:bg-[#f4ebe4] dark:text-[#c7b4a8] dark:hover:bg-[#2a1e19]"
+        className="rounded-xl p-2.5 text-[#64748B] transition hover:bg-[#F1F5F9] dark:text-[#94A3B8] dark:hover:bg-[#1E293B]"
 
         aria-label={
 
@@ -1261,7 +1275,7 @@ export default function Topbar({ onMenuClick }) {
 
       {/* WORKSPACE BUTTON */}
 
-      <button className="hidden items-center gap-2 rounded-xl border border-black/10 bg-white/55 px-3 py-2 text-xs font-medium text-[#806b60] transition hover:bg-[#f4ebe4] dark:border-white/10 dark:bg-white/[.045] dark:text-[#c7b4a8] sm:flex">
+      <button className="hidden items-center gap-2 rounded-xl border border-black/10 bg-white/55 px-3 py-2 text-xs font-medium text-[#64748B] transition hover:bg-[#F1F5F9] dark:border-white/10 dark:bg-white/[.045] dark:text-[#94A3B8] sm:flex">
 
         <CalendarDays size={15} />
 
@@ -1287,7 +1301,7 @@ export default function Topbar({ onMenuClick }) {
 
           }
 
-          className="flex items-center gap-2 rounded-xl p-1.5 transition hover:bg-[#f4ebe4] dark:hover:bg-[#2a1e19]"
+          className="flex items-center gap-2 rounded-xl p-1.5 transition hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B]"
 
           aria-haspopup="menu"
 
@@ -1295,7 +1309,7 @@ export default function Topbar({ onMenuClick }) {
 
         >
 
-          <div className="grid h-8 w-8 place-items-center rounded-full bg-[#d9b8a5] text-xs font-bold text-[#563528]">
+          <div className="grid h-8 w-8 place-items-center rounded-full bg-[#DBEAFE] text-xs font-bold text-[#1D4ED8]">
 
             {(user?.name || "U")[0].toUpperCase()}
 
@@ -1305,7 +1319,7 @@ export default function Topbar({ onMenuClick }) {
 
             size={14}
 
-            className="hidden text-[#947d70] sm:block"
+            className="hidden text-[#64748B] sm:block"
 
           />
 
@@ -1317,19 +1331,19 @@ export default function Topbar({ onMenuClick }) {
 
             role="menu"
 
-            className="absolute right-0 mt-2 w-60 rounded-2xl border border-black/10 bg-[#fffdfa] p-2 shadow-soft dark:border-white/10 dark:bg-[#211815]"
+            className="absolute right-0 mt-2 w-60 rounded-2xl border border-black/10 bg-[#FFFFFF] p-2 shadow-soft dark:border-white/10 dark:bg-[#172033]"
 
           >
 
             <div className="px-3 py-2">
 
-              <p className="truncate text-sm font-semibold text-[#2d211c] dark:text-[#f4ece6]">
+              <p className="truncate text-sm font-semibold text-[#172B4D] dark:text-[#F1F5F9]">
 
                 {user?.name}
 
               </p>
 
-              <p className="truncate text-xs text-[#967f72]">
+              <p className="truncate text-xs text-[#64748B]">
 
                 {user?.email}
 
@@ -1337,7 +1351,7 @@ export default function Topbar({ onMenuClick }) {
 
             </div>
 
-            <div className="my-1 border-t border-[#eee5de] dark:border-white/10" />
+            <div className="my-1 border-t border-[#E2E8F0] dark:border-white/10" />
 
             <Link
 
@@ -1347,7 +1361,7 @@ export default function Topbar({ onMenuClick }) {
 
               onClick={() => setMenuOpen(false)}
 
-              className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-medium text-[#705b50] hover:bg-[#f7f0ea] dark:text-[#d0bdb1] dark:hover:bg-[#30221c]"
+              className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-medium text-[#475569] hover:bg-[#F1F5F9] dark:text-[#CBD5E1] dark:hover:bg-[#1E293B]"
 
             >
 
@@ -1365,7 +1379,7 @@ export default function Topbar({ onMenuClick }) {
 
               onClick={() => setMenuOpen(false)}
 
-              className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-medium text-[#705b50] hover:bg-[#f7f0ea] dark:text-[#d0bdb1] dark:hover:bg-[#30221c]"
+              className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-medium text-[#475569] hover:bg-[#F1F5F9] dark:text-[#CBD5E1] dark:hover:bg-[#1E293B]"
 
             >
 
@@ -1385,7 +1399,7 @@ export default function Topbar({ onMenuClick }) {
 
                 onClick={() => setMenuOpen(false)}
 
-                className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-medium text-[#705b50] hover:bg-[#f7f0ea] dark:text-[#d0bdb1] dark:hover:bg-[#30221c]"
+                className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-medium text-[#475569] hover:bg-[#F1F5F9] dark:text-[#CBD5E1] dark:hover:bg-[#1E293B]"
 
               >
 
@@ -1401,7 +1415,7 @@ export default function Topbar({ onMenuClick }) {
 
               role="menuitem"
 
-              onClick={logout}
+              onClick={handleLogout}
 
               className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-medium text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-500/10"
 

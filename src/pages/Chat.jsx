@@ -1216,7 +1216,7 @@ const buildAIRequest = (message, conversationMessages) => {
 
           <div className="mb-2 flex items-center justify-between px-1">
 
-            <p className="text-xs font-semibold uppercase tracking-wide text-navy-500">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
 
               Recent conversations
 
@@ -1224,7 +1224,7 @@ const buildAIRequest = (message, conversationMessages) => {
 
             {historyLoading && (
 
-              <span className="text-[10px] text-navy-400">Loading…</span>
+              <span className="text-[10px] text-slate-400">Loading…</span>
 
             )}
 
@@ -1232,7 +1232,7 @@ const buildAIRequest = (message, conversationMessages) => {
 
           {conversations.length === 0 && !historyLoading ? (
 
-            <p className="px-2 py-3 text-xs text-navy-500">
+            <p className="px-2 py-3 text-xs text-slate-500">
 
               Your saved chats will appear here.
 
@@ -1262,7 +1262,7 @@ const buildAIRequest = (message, conversationMessages) => {
 
                         active
 
-                          ? 'bg-indigo-50 text-accent-700 dark:bg-indigo-500/15 dark:text-indigo-200'
+                          ? 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-200'
 
                           : 'hover:bg-slate-50 dark:hover:bg-navy-700/60'
 
@@ -1278,7 +1278,7 @@ const buildAIRequest = (message, conversationMessages) => {
 
                       {conversation.preview && (
 
-                        <span className="mt-0.5 block truncate text-[10px] text-navy-500">
+                        <span className="mt-0.5 block truncate text-[10px] text-slate-500">
 
                           {conversation.preview}
 
@@ -1322,7 +1322,7 @@ const buildAIRequest = (message, conversationMessages) => {
 
         <div className="hidden border-t border-slate-200 pt-3 dark:border-navy-700 lg:block">
 
-          <p className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-navy-500">
+          <p className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
 
             Suggested prompts
 
@@ -1340,7 +1340,7 @@ const buildAIRequest = (message, conversationMessages) => {
 
                   disabled={thinking}
 
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-left text-xs transition hover:border-accent hover:bg-indigo-50 disabled:opacity-50 dark:border-navy-700 dark:hover:bg-indigo-500/10"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-left text-xs transition hover:border-blue-600 hover:bg-blue-50 disabled:opacity-50 dark:border-navy-700 dark:hover:bg-blue-500/10"
 
                 >
 
@@ -1356,7 +1356,7 @@ const buildAIRequest = (message, conversationMessages) => {
 
         </div>
 
-        <div className="hidden items-start gap-2 rounded-lg bg-slate-50 p-3 text-xs text-navy-500 dark:bg-navy-900/40 lg:flex">
+        <div className="hidden items-start gap-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-500 dark:bg-navy-900/40 lg:flex">
 
           <Info size={14} className="mt-0.5 shrink-0" />
 
@@ -1386,7 +1386,7 @@ const buildAIRequest = (message, conversationMessages) => {
 
             </p>
 
-            <p className="text-xs text-navy-500">
+            <p className="text-xs text-slate-500">
 
               {isMockMode ? 'Demo / Mock Mode' : 'AI Powered Mode'}
 
@@ -1454,9 +1454,9 @@ const buildAIRequest = (message, conversationMessages) => {
 
                   message.role === 'user'
 
-                    ? 'bg-accent text-white'
+                    ? 'bg-blue-600 text-white'
 
-                    : 'bg-indigo-100 text-accent-600 dark:bg-indigo-500/20'
+                    : 'bg-blue-100 text-blue-700 dark:bg-blue-500/20'
 
                 }`}
 
@@ -1490,9 +1490,9 @@ const buildAIRequest = (message, conversationMessages) => {
 
                     message.role === 'user'
 
-                      ? 'rounded-tr-sm bg-accent text-white'
+                      ? 'rounded-tr-sm bg-blue-600 text-white'
 
-                      : 'rounded-tl-sm bg-slate-100 text-navy-800 dark:bg-navy-700 dark:text-slate-100'
+                      : 'rounded-tl-sm bg-slate-100 text-[#172B4D] dark:bg-navy-700 dark:text-slate-100'
 
                   }`}
 
@@ -1506,7 +1506,7 @@ const buildAIRequest = (message, conversationMessages) => {
 
                 {message.agentUsed && (
 
-                  <p className="mt-1 text-[11px] text-accent-600">
+                  <p className="mt-1 text-[11px] text-blue-700">
 
                     Agent: {message.agentUsed.replaceAll('_', ' ')}
 
@@ -1526,7 +1526,7 @@ const buildAIRequest = (message, conversationMessages) => {
 
                 )}
 
-                <p className="mt-1 text-[11px] text-navy-500">
+                <p className="mt-1 text-[11px] text-slate-500">
 
                   {formatDateTime(message.at)}
 
@@ -1544,7 +1544,7 @@ const buildAIRequest = (message, conversationMessages) => {
 
             <div className="flex gap-3">
 
-              <div className="grid h-8 w-8 place-items-center rounded-full bg-indigo-100 text-accent-600 dark:bg-indigo-500/20">
+              <div className="grid h-8 w-8 place-items-center rounded-full bg-blue-100 text-blue-700 dark:bg-blue-500/20">
 
                 <Bot size={15} />
 
@@ -1604,7 +1604,7 @@ const buildAIRequest = (message, conversationMessages) => {
 
               disabled={thinking}
 
-              className="shrink-0 rounded-full border border-slate-300 px-3 py-1 text-xs hover:border-accent disabled:opacity-50 dark:border-navy-700"
+              className="shrink-0 rounded-full border border-slate-300 px-3 py-1 text-xs hover:border-blue-600 disabled:opacity-50 dark:border-navy-700"
 
             >
 

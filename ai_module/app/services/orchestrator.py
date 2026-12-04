@@ -24,7 +24,10 @@ Failure handling:
 """
 
 import logging
+import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from typing import Any
 
 from app.schemas.theme_extraction import (
@@ -220,7 +223,10 @@ def _build_theme_context_for_agent_3(
     theme_result: Any,
     allowed_ids: set[str],
 ) -> list[dict]:
-    """Build compact Agent 1 context for Agent 3."""
+    """Build compact optional Agent 1 context for Agent 3."""
+
+    if theme_result is None:
+        return []
 
     context = []
 
@@ -494,8 +500,7 @@ def run_all_analyses(
     errors = {}
 
     execution_order = [
-        "Agent 1 - Theme Extraction",
-        "Agent 2 - Pain Point Identification",
+        "Parallel: Agent 1 - Theme Extraction + Agent 2 - Pain Point Identification",
         "Agent 3 - Feature Clustering",
         "Agent 4 - Trend Analysis",
     ]
@@ -504,8 +509,11 @@ def run_all_analyses(
     # STEP 4: TRACK TOKEN USAGE FOR THIS PIPELINE RUN
     # -----------------------------------------------------
 
+    pipeline_started = time.perf_counter()
+    agent_timings: dict[str, float] = {}
+
     with capture_token_usage(
-        "sequential_feedback_analysis"
+        "parallel_first_stage_feedback_analysis"
     ) as token_usage:
 
         theme_result = None
@@ -514,127 +522,116 @@ def run_all_analyses(
         trend_result = None
 
         # =================================================
-        # AGENT 1 - THEME EXTRACTION
+        # AGENTS 1 + 2 - PARALLEL FIRST STAGE
         # =================================================
 
-        logger.info(
-            "Starting Agent 1 - Theme Extraction."
-        )
-
-        try:
-            theme_request = ThemeExtractionRequest(
-                feedback=common_feedback,
-            )
-
-            theme_result = (
-                theme_extraction_agent.extract_themes(
+        # Agent 2 analyses original feedback independently and
+        # therefore starts with an empty optional theme context.
+        def _run_theme_extraction():
+            started = time.perf_counter()
+            try:
+                theme_request = ThemeExtractionRequest(
+                    feedback=common_feedback,
+                )
+                return theme_extraction_agent.extract_themes(
                     theme_request
                 )
+            finally:
+                agent_timings["theme_extraction"] = round(
+                    time.perf_counter() - started, 3
+                )
+                logger.info(
+                    "LATENCY Agent 1 theme_extraction=%.3fs",
+                    agent_timings["theme_extraction"],
+                )
+
+        def _run_pain_point_identification():
+            started = time.perf_counter()
+            try:
+                pain_request = PainPointExtractionRequest(
+                    feedback=common_feedback,
+                    theme_context=[],
+                )
+                return pain_point_agent.identify_pain_points(
+                    pain_request
+                )
+            finally:
+                agent_timings["pain_point_identification"] = round(
+                    time.perf_counter() - started, 3
+                )
+                logger.info(
+                    "LATENCY Agent 2 pain_point_identification=%.3fs",
+                    agent_timings["pain_point_identification"],
+                )
+
+        logger.info(
+            "Starting Agent 1 and Agent 2 concurrently."
+        )
+
+        with ThreadPoolExecutor(
+            max_workers=2,
+            thread_name_prefix="feedback-agent",
+        ) as executor:
+            # copy_context() is called separately for each worker.
+            theme_future = executor.submit(
+                copy_context().run,
+                _run_theme_extraction,
             )
-
-            # Validate output before allowing downstream use.
-            themes = _require_list_field(
-                theme_result,
-                "themes",
-                "Agent 1",
-            )
-
-            results["themes"] = _serialize_result(
-                theme_result
-            )
-
-            agent_status["themes"] = "completed"
-
-            logger.info(
-                "Agent 1 completed: %d themes extracted.",
-                len(themes),
-            )
-
-        except Exception as exc:
-            logger.exception(
-                "Agent 1 - Theme Extraction failed."
-            )
-
-            # Clear any invalid or partially assigned output.
-            theme_result = None
-
-            _mark_agent_failed(
-                "themes",
-                "Theme extraction",
-                exc,
-                agent_status,
-                errors,
-                results,
-            )
-
-            _skip_downstream_agents(
-                agent_status,
-                errors,
-                results,
-                [
-                    (
-                        "pain_points",
-                        "Agent 2 - Pain Point Identification",
-                    ),
-                    (
-                        "feature_clusters",
-                        "Agent 3 - Feature Clustering",
-                    ),
-                    (
-                        "trends",
-                        "Agent 4 - Trend Analysis",
-                    ),
-                ],
-                "Agent 1",
-            )
-
-        # =================================================
-        # AGENT 2 - PAIN POINT IDENTIFICATION
-        # =================================================
-
-        if theme_result is not None:
-            logger.info(
-                "Starting Agent 2 with Agent 1 theme context."
+            pain_future = executor.submit(
+                copy_context().run,
+                _run_pain_point_identification,
             )
 
             try:
-                # Agent 1 output becomes Agent 2 input.
-                pain_request = PainPointExtractionRequest(
-                    feedback=common_feedback,
-                    theme_context=theme_result.themes,
+                theme_result = theme_future.result()
+                themes = _require_list_field(
+                    theme_result,
+                    "themes",
+                    "Agent 1",
+                )
+                results["themes"] = _serialize_result(
+                    theme_result
+                )
+                agent_status["themes"] = "completed"
+                logger.info(
+                    "Agent 1 completed: %d themes extracted.",
+                    len(themes),
+                )
+            except Exception as exc:
+                logger.exception(
+                    "Agent 1 - Theme Extraction failed."
+                )
+                theme_result = None
+                _mark_agent_failed(
+                    "themes",
+                    "Theme extraction",
+                    exc,
+                    agent_status,
+                    errors,
+                    results,
                 )
 
-                pain_result = (
-                    pain_point_agent.identify_pain_points(
-                        pain_request
-                    )
-                )
-
-                # Validate output before allowing downstream use.
+            try:
+                pain_result = pain_future.result()
                 pain_points = _require_list_field(
                     pain_result,
                     "pain_points",
                     "Agent 2",
                 )
-
                 feature_request_ids = _require_list_field(
                     pain_result,
                     "feature_request_feedback_ids",
                     "Agent 2",
                 )
-
                 uncertain_ids = _require_list_field(
                     pain_result,
                     "uncertain_feedback_ids",
                     "Agent 2",
                 )
-
                 results["pain_points"] = _serialize_result(
                     pain_result
                 )
-
                 agent_status["pain_points"] = "completed"
-
                 logger.info(
                     "Agent 2 completed: %d pain-point groups, "
                     "%d feature-request candidates and "
@@ -643,15 +640,11 @@ def run_all_analyses(
                     len(feature_request_ids),
                     len(uncertain_ids),
                 )
-
             except Exception as exc:
                 logger.exception(
                     "Agent 2 - Pain Point Identification failed."
                 )
-
-                # Clear any invalid or partially assigned output.
                 pain_result = None
-
                 _mark_agent_failed(
                     "pain_points",
                     "Pain-point identification",
@@ -661,22 +654,25 @@ def run_all_analyses(
                     results,
                 )
 
-                _skip_downstream_agents(
-                    agent_status,
-                    errors,
-                    results,
-                    [
-                        (
-                            "feature_clusters",
-                            "Agent 3 - Feature Clustering",
-                        ),
-                        (
-                            "trends",
-                            "Agent 4 - Trend Analysis",
-                        ),
-                    ],
-                    "Agent 2",
-                )
+        # Agent 3 needs Agent 2's candidate IDs. Agent 1 context
+        # is optional and may be empty if theme extraction failed.
+        if pain_result is None:
+            _skip_downstream_agents(
+                agent_status,
+                errors,
+                results,
+                [
+                    (
+                        "feature_clusters",
+                        "Agent 3 - Feature Clustering",
+                    ),
+                    (
+                        "trends",
+                        "Agent 4 - Trend Analysis",
+                    ),
+                ],
+                "Agent 2",
+            )
 
         # =================================================
         # AGENT 3 - FEATURE CLUSTERING
@@ -781,11 +777,21 @@ def run_all_analyses(
                         pain_point_context=pain_point_context,
                     )
 
-                    feature_result = (
-                        feature_clustering_agent.identify_feature_clusters(
-                            feature_request
+                    feature_started = time.perf_counter()
+                    try:
+                        feature_result = (
+                            feature_clustering_agent.identify_feature_clusters(
+                                feature_request
+                            )
                         )
-                    )
+                    finally:
+                        agent_timings["feature_clustering"] = round(
+                            time.perf_counter() - feature_started, 3
+                        )
+                        logger.info(
+                            "LATENCY Agent 3 feature_clustering=%.3fs",
+                            agent_timings["feature_clustering"],
+                        )
 
                     # Validate Agent 3 output before Agent 4 uses it.
                     feature_clusters = _require_list_field(
@@ -854,8 +860,7 @@ def run_all_analyses(
         # =================================================
 
         if (
-            theme_result is not None
-            and pain_result is not None
+            pain_result is not None
             and feature_result is not None
         ):
             logger.info(
@@ -864,15 +869,19 @@ def run_all_analyses(
 
             try:
                 # Agent 1 context.
-                theme_context = [
-                    {
-                        "name": theme.name,
-                        "description": theme.description,
-                        "keywords": theme.keywords,
-                        "feedback_ids": theme.feedback_ids,
-                    }
-                    for theme in theme_result.themes
-                ]
+                theme_context = (
+                    [
+                        {
+                            "name": theme.name,
+                            "description": theme.description,
+                            "keywords": theme.keywords,
+                            "feedback_ids": theme.feedback_ids,
+                        }
+                        for theme in theme_result.themes
+                    ]
+                    if theme_result is not None
+                    else []
+                )
 
                 # Agent 2 context.
                 pain_context = _build_pain_context_for_agent_4(
@@ -914,11 +923,21 @@ def run_all_analyses(
                     feature_context=feature_context,
                 )
 
-                trend_result = (
-                    trend_analysis_agent.analyze_feedback_trends(
-                        trend_request
+                trend_started = time.perf_counter()
+                try:
+                    trend_result = (
+                        trend_analysis_agent.analyze_feedback_trends(
+                            trend_request
+                        )
                     )
-                )
+                finally:
+                    agent_timings["trend_analysis"] = round(
+                        time.perf_counter() - trend_started, 3
+                    )
+                    logger.info(
+                        "LATENCY Agent 4 trend_analysis=%.3fs",
+                        agent_timings["trend_analysis"],
+                    )
 
                 # Validate Agent 4 output.
                 _require_field(
@@ -979,15 +998,16 @@ def run_all_analyses(
                 if all_completed
                 else "partial_success"
             ),
-            "pipeline_type": "sequential",
+            "pipeline_type": "parallel_first_stage_then_sequential",
             "total_feedback_analyzed": len(records),
             "source_counts": source_counts,
             "execution_order": execution_order,
             "data_flow": {
-                "agent_1_to_agent_2": (
-                    "theme_context"
+                "agent_1_and_agent_2": "parallel_independent_analysis",
+                "agent_1_to_agent_3": (
+                    "optional_theme_context"
                     if theme_result is not None
-                    else "unavailable"
+                    else "empty_theme_context"
                 ),
                 "agent_2_to_agent_3": (
                     "pain_point_context_and_feature_request_ids"
@@ -1004,11 +1024,17 @@ def run_all_analyses(
             "errors": errors,
             "results": results,
             "token_usage": token_usage.report(),
+            "agent_timings_seconds": dict(agent_timings),
+            "pipeline_duration_seconds": round(
+                time.perf_counter() - pipeline_started, 3
+            ),
         }
 
     logger.info(
-        "Sequential pipeline finished with status: %s",
+        "Parallel-first-stage pipeline finished: status=%s duration=%.3fs agent_timings=%s",
         response["status"],
+        response["pipeline_duration_seconds"],
+        response["agent_timings_seconds"],
     )
 
     return response

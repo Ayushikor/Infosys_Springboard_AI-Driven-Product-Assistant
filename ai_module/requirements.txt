@@ -1,7 +1,10 @@
+
 fastapi
 uvicorn[standard]
 pydantic-settings
 google-genai
 crewai[google-genai]
+litellm>=1.112.1
 pytest
 httpx
+openai>=2.20.0,<4.0.0

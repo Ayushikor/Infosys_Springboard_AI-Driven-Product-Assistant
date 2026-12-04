@@ -1,13 +1,18 @@
 """AI analysis execution and retrieval routes."""
 
 from datetime import datetime, timezone
+import logging
+import time
 from uuid import uuid4
 
 from fastapi import APIRouter, Request, Body, Query
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
+import httpx
+import asyncio
 
 from db import get_db
 from helpers import ok, fail
+from config import Config
 
 from services.analysis_service import (
     AnalysisServiceError,
@@ -17,6 +22,9 @@ from services.analysis_service import (
     get_latest_analysis_run,
     get_analysis_run,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 router = APIRouter(
@@ -499,7 +507,7 @@ def run_complete_product_analysis(
                 "prioritizationStrategy",
                 "balanced",
             ),
-            batch_size=body.get("batchSize", 200),
+            batch_size=body.get("batchSize", 500),
         )
 
         # -------------------------------------------------
@@ -529,6 +537,45 @@ def run_complete_product_analysis(
             str(exc),
             exc.status_code,
         )
+
+
+# ---------------------------------------------------------
+# LIVE MODEL ACTIVITY (SESSION AUTHENTICATED PROXY)
+# ---------------------------------------------------------
+
+@router.get("/events/{run_id}")
+async def stream_analysis_events(run_id: str, request: Request):
+    uid = _user_id(request)
+    if not uid:
+        return _error_response("Not authenticated.", 401)
+    # Verify ownership before exposing any model activity for this run.
+    url = f"{Config.AI_SERVICE_URL.rstrip('/')}/analysis/events/{run_id}"
+    async def relay():
+        try:
+            # The UI opens SSE just before POST /complete. Wait briefly for
+            # the POST handler to persist the run, then enforce ownership.
+            owned = None
+            for _ in range(100):
+                if await request.is_disconnected():
+                    return
+                owned = get_db()["analysis_runs"].find_one({"run_id": run_id, "userId": uid}, {"_id": 1})
+                if owned:
+                    break
+                await asyncio.sleep(0.2)
+            if not owned:
+                yield 'data: {"event":"stream_error","message":"Analysis run was not created or does not belong to this account."}\n\n'
+                return
+            async with httpx.AsyncClient(timeout=None) as client:
+                async with client.stream("GET", url, headers={"Accept": "text/event-stream"}) as response:
+                    response.raise_for_status()
+                    async for chunk in response.aiter_text():
+                        if await request.is_disconnected():
+                            break
+                        yield chunk
+        except Exception:
+            logger.exception("Could not relay live model activity for %s", run_id)
+            yield 'data: {"event":"stream_error","message":"Live model activity stream disconnected."}\n\n'
+    return StreamingResponse(relay(), media_type="text/event-stream", headers={"Cache-Control":"no-cache", "X-Accel-Buffering":"no"})
 
 
 # ---------------------------------------------------------
@@ -595,6 +642,8 @@ def get_latest_analysis(
             401,
         )
 
+    started_at = time.perf_counter()
+
     workspace_id = _validate_workspace_filter(
         uid,
         workspaceId,
@@ -609,6 +658,15 @@ def get_latest_analysis(
     result = get_latest_analysis_run(
         user_id=uid,
         workspace_id=workspace_id,
+    )
+
+    elapsed_ms = (time.perf_counter() - started_at) * 1000
+    logger.info(
+        "GET /api/analysis/runs/latest completed in %.2f ms "
+        "(workspace_filter=%s, found=%s)",
+        elapsed_ms,
+        bool(workspace_id),
+        bool(result),
     )
 
     if not result:

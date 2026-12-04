@@ -1,5 +1,5 @@
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import {
@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   AlertCircle,
   History,
+  Trash2,
 } from 'lucide-react';
 
 import { apiClient } from '../api/apiClient';
@@ -31,28 +32,32 @@ import Badge from '../components/common/Badge';
 // UPLOAD HISTORY
 // ---------------------------------------------------------
 
-const HISTORY_KEY = 'copilot.uploadHistory';
+const HISTORY_KEY_PREFIX = 'stratov.uploadHistory';
+const LEGACY_HISTORY_KEY = 'copilot.uploadHistory';
 
-const readHistory = () => {
+const getHistoryKey = (workspaceId) =>
+  workspaceId ? `${HISTORY_KEY_PREFIX}:${workspaceId}` : null;
+
+const readHistory = (workspaceId) => {
+  const key = getHistoryKey(workspaceId);
+  if (!key) return [];
+
   try {
-    const history = JSON.parse(
-      localStorage.getItem(HISTORY_KEY)
-    );
-
+    const history = JSON.parse(localStorage.getItem(key) || '[]');
     return Array.isArray(history) ? history : [];
   } catch {
     return [];
   }
 };
 
-const writeHistory = (history) => {
+const writeHistory = (workspaceId, history) => {
+  const key = getHistoryKey(workspaceId);
+  if (!key) return;
+
   try {
-    localStorage.setItem(
-      HISTORY_KEY,
-      JSON.stringify(history.slice(0, 20))
-    );
+    localStorage.setItem(key, JSON.stringify(history.slice(0, 20)));
   } catch (error) {
-    console.warn('Could not save upload history:', error);
+    console.warn('Could not save workspace upload history:', error);
   }
 };
 
@@ -61,7 +66,9 @@ const writeHistory = (history) => {
 // ---------------------------------------------------------
 
 export default function FeedbackUpload() {
-  const { refresh } = useAppData();
+  const { raw, refresh } = useAppData();
+  const activeWorkspaceId =
+    raw?.activeWorkspaceId || raw?.state?.activeWorkspaceId || null;
 
   const inputRef = useRef(null);
 
@@ -72,7 +79,104 @@ export default function FeedbackUpload() {
   const [parsed, setParsed] = useState(null);
   const [message, setMessage] = useState(null);
   const [importing, setImporting] = useState(false);
-  const [history, setHistory] = useState(readHistory);
+  const [history, setHistory] = useState([]);
+  const [historyBusy, setHistoryBusy] = useState(false);
+
+  // Old builds stored all uploads under one account-wide key. Remove it and
+  // reconcile this workspace's cache against the backend's actual imports.
+  useEffect(() => {
+    try {
+      localStorage.removeItem(LEGACY_HISTORY_KEY);
+    } catch (error) {
+      console.warn('Could not remove legacy upload history:', error);
+    }
+
+    let cancelled = false;
+
+    const loadWorkspaceHistory = async () => {
+      setHistory([]);
+      if (!activeWorkspaceId) return;
+
+      const cached = readHistory(activeWorkspaceId);
+      setHistory(cached);
+      setHistoryBusy(true);
+
+      try {
+        const response = await apiClient.feedback.getDatasets(activeWorkspaceId);
+        if (!response?.success) return;
+
+        const datasets = Array.isArray(response.data) ? response.data : [];
+        const validImportIds = new Set(
+          datasets
+            .filter((dataset) => dataset.dataset_type === 'import')
+            .map((dataset) => dataset.import_id)
+            .filter(Boolean)
+        );
+        const reconciled = cached.filter((entry) =>
+          entry.importId && validImportIds.has(entry.importId)
+        );
+
+        if (!cancelled) {
+          setHistory(reconciled);
+          writeHistory(activeWorkspaceId, reconciled);
+        }
+      } catch (error) {
+        console.error('Could not synchronize upload history:', error);
+      } finally {
+        if (!cancelled) setHistoryBusy(false);
+      }
+    };
+
+    loadWorkspaceHistory();
+    return () => { cancelled = true; };
+  }, [activeWorkspaceId]);
+
+  const handleDeleteHistoryItem = async (item) => {
+    if (!activeWorkspaceId) return;
+
+    setHistoryBusy(true);
+    try {
+      if (item.importId) {
+        const response = await apiClient.feedback.deleteDataset(item.importId);
+        if (!response?.success) {
+          throw new Error(response?.message || 'Could not delete this upload.');
+        }
+      }
+
+      setHistory((current) => {
+        const next = current.filter((entry) => entry.id !== item.id);
+        writeHistory(activeWorkspaceId, next);
+        return next;
+      });
+      await refresh();
+      setMessage({ type: 'success', text: `Removed ${item.fileName} from upload history and deleted its imported records.` });
+    } catch (error) {
+      setMessage({ type: 'error', text: error.message || 'Could not delete this upload.' });
+    } finally {
+      setHistoryBusy(false);
+    }
+  };
+
+  const handleClearUploadHistory = async () => {
+    if (!activeWorkspaceId || historyBusy) return;
+    if (!window.confirm('Delete all uploaded datasets and clear this workspace upload history? This cannot be undone.')) return;
+
+    setHistoryBusy(true);
+    try {
+      const response = await apiClient.feedback.clearDatasets();
+      if (!response?.success) {
+        throw new Error(response?.message || 'Could not clear upload history.');
+      }
+      setHistory([]);
+      writeHistory(activeWorkspaceId, []);
+      await refresh();
+      setMessage({ type: 'success', text: 'All uploaded datasets and upload history were removed from this workspace.' });
+    } catch (error) {
+      setMessage({ type: 'error', text: error.message || 'Could not clear upload history.' });
+    } finally {
+      setHistoryBusy(false);
+    }
+  };
 
   // -------------------------------------------------------
   // FILE PARSING
@@ -294,7 +398,7 @@ export default function FeedbackUpload() {
       const nextHistory = [entry, ...history];
 
       setHistory(nextHistory);
-      writeHistory(nextHistory);
+      writeHistory(activeWorkspaceId, nextHistory);
 
       // ---------------------------------------------------
       // REFRESH APPLICATION DATA
@@ -387,7 +491,7 @@ export default function FeedbackUpload() {
       {/* PAGE DESCRIPTION */}
 
       <div>
-        <p className="text-sm text-navy-500">
+        <p className="text-sm text-slate-500">
           Import customer feedback from CSV or JSON.
           Files are parsed in your browser. When you click
           Import, validated feedback records are sent to
@@ -425,21 +529,21 @@ export default function FeedbackUpload() {
             aria-label="Upload feedback file"
             className={`cursor-pointer rounded-xl border-2 border-dashed p-8 text-center transition ${
               dragging
-                ? 'border-accent bg-indigo-50 dark:bg-indigo-500/10'
-                : 'border-slate-300 bg-white hover:border-accent/60 dark:border-navy-700 dark:bg-navy-800'
+                ? 'border-blue-600 bg-blue-50 dark:bg-blue-500/10'
+                : 'border-slate-300 bg-white hover:border-blue-600/60 dark:border-navy-700 dark:bg-navy-800'
             }`}
           >
             <UploadCloud
               size={36}
-              className="mx-auto text-accent"
+              className="mx-auto text-blue-600"
             />
 
             <p className="mt-3 text-sm font-medium">
               Drag and drop a file here, or{' '}
-              <span className="text-accent">browse</span>
+              <span className="text-blue-600">browse</span>
             </p>
 
-            <p className="mt-1 text-xs text-navy-500">
+            <p className="mt-1 text-xs text-slate-500">
               .csv or .json · max {formatBytes(MAX_FILE_BYTES)}
             </p>
 
@@ -461,7 +565,7 @@ export default function FeedbackUpload() {
 
               <div className="flex items-center gap-3">
 
-                <div className="rounded-lg bg-indigo-50 p-2 text-accent dark:bg-indigo-500/15">
+                <div className="rounded-lg bg-blue-50 p-2 text-blue-600 dark:bg-blue-500/15">
                   <FileText size={18} />
                 </div>
 
@@ -470,7 +574,7 @@ export default function FeedbackUpload() {
                     {file.name}
                   </p>
 
-                  <p className="text-xs text-navy-500">
+                  <p className="text-xs text-slate-500">
                     {formatBytes(file.size)}
                     {parsed &&
                       !parsed.fatal &&
@@ -503,14 +607,14 @@ export default function FeedbackUpload() {
                     aria-valuemax={100}
                   >
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-all duration-200"
+                      className="h-full rounded-full bg-gradient-to-r from-blue-600 to-violet-500 transition-all duration-200"
                       style={{
                         width: `${progress}%`,
                       }}
                     />
                   </div>
 
-                  <p className="mt-1 text-xs text-navy-500">
+                  <p className="mt-1 text-xs text-slate-500">
                     {parsing ? 'Parsing file…' : 'Ready'}
                   </p>
 
@@ -552,7 +656,7 @@ export default function FeedbackUpload() {
                     Preview
                   </h2>
 
-                  <p className="text-xs text-navy-500">
+                  <p className="text-xs text-slate-500">
                     Showing {previewRows.length} of{' '}
                     {parsed.rows.length}.{' '}
                     {validRows.length} valid ·{' '}
@@ -582,7 +686,7 @@ export default function FeedbackUpload() {
 
                 <table className="min-w-full text-sm">
 
-                  <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-navy-500 dark:bg-navy-900/40">
+                  <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:bg-navy-900/40">
                     <tr>
                       <th className="px-4 py-2">Row</th>
                       <th className="px-4 py-2">Title</th>
@@ -599,7 +703,7 @@ export default function FeedbackUpload() {
                     {previewRows.map((row) => (
                       <tr key={row.rowNumber}>
 
-                        <td className="px-4 py-2 text-navy-500">
+                        <td className="px-4 py-2 text-slate-500">
                           {row.rowNumber}
                         </td>
 
@@ -657,7 +761,7 @@ export default function FeedbackUpload() {
               Expected fields
             </h2>
 
-            <p className="text-navy-500">
+            <p className="text-slate-500">
               Required:{' '}
               <code className="rounded bg-slate-100 px-1 dark:bg-navy-700">
                 raw_text
@@ -678,7 +782,7 @@ export default function FeedbackUpload() {
               Missing optional fields get sensible defaults.
             </p>
 
-            <p className="mt-2 text-navy-500">
+            <p className="mt-2 text-slate-500">
               JSON accepts an array of objects or{' '}
               <code>{'{ "feedback": [ ... ] }'}</code>.
             </p>
@@ -691,14 +795,26 @@ export default function FeedbackUpload() {
 
         <div className="card h-fit p-5">
 
-          <div className="mb-4 flex items-center gap-2 text-sm font-semibold">
-            <History size={16} />
-            Upload history
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold">
+              <History size={16} />
+              Upload history
+            </div>
+            {history.length > 0 && (
+              <button
+                type="button"
+                onClick={handleClearUploadHistory}
+                disabled={historyBusy}
+                className="text-xs font-medium text-rose-600 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Clear all
+              </button>
+            )}
           </div>
 
           {history.length === 0 ? (
-            <p className="text-sm text-navy-500">
-              No uploads yet this session.
+            <p className="text-sm text-slate-500">
+              {historyBusy ? 'Loading upload history…' : 'No uploads in this workspace yet.'}
             </p>
           ) : (
             <ul className="space-y-3">
@@ -709,11 +825,23 @@ export default function FeedbackUpload() {
                   className="rounded-lg border border-slate-200 p-3 text-sm dark:border-navy-700"
                 >
 
-                  <p className="truncate font-medium">
-                    {item.fileName}
-                  </p>
+                  <div className="flex items-start gap-2">
+                    <p className="min-w-0 flex-1 truncate font-medium">
+                      {item.fileName}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteHistoryItem(item)}
+                      disabled={historyBusy}
+                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-rose-500/10"
+                      title="Delete this upload and its imported records"
+                      aria-label={`Delete ${item.fileName}`}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
 
-                  <p className="text-xs text-navy-500">
+                  <p className="text-xs text-slate-500">
                     {formatDateTime(item.at)} ·{' '}
                     {formatBytes(item.size)}
                   </p>
@@ -739,7 +867,7 @@ export default function FeedbackUpload() {
                   </p>
 
                   {item.importId && (
-                    <p className="mt-1 break-all text-xs text-navy-500">
+                    <p className="mt-1 break-all text-xs text-slate-500">
                       Import ID: {item.importId}
                     </p>
                   )}
@@ -752,7 +880,7 @@ export default function FeedbackUpload() {
 
           <Link
             to="/feedback"
-            className="mt-4 inline-block text-sm font-medium text-accent"
+            className="mt-4 inline-block text-sm font-medium text-blue-600"
           >
             View feedback list →
           </Link>
