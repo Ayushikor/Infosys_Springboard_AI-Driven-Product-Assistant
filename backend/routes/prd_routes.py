@@ -219,8 +219,11 @@ def _generate_roadmap_from_approved_prd(prd, uid, db):
     prd_id = prd["id"]
     existing = list(db["roadmap"].find({
         "userId": uid,
-        "prdId": prd_id,
-        "generatedByAI": True,
+        "$or": [
+            {"prdId": prd_id},
+            {"prd_id": prd_id},
+            {"prd_id_ref": prd_id},
+        ],
     }))
     generation_state = (prd.get("roadmapGeneration") or {}).get("status")
     if existing and generation_state == "completed":
@@ -233,7 +236,11 @@ def _generate_roadmap_from_approved_prd(prd, uid, db):
     # Remove any partial records left by a previous failed generation before retrying.
     if existing and generation_state != "completed":
         db["roadmap"].delete_many({
-            "userId": uid, "prdId": prd_id, "generatedByAI": True,
+            "userId": uid,
+            "$and": [
+                {"$or": [{"prdId": prd_id}, {"prd_id": prd_id}, {"prd_id_ref": prd_id}]},
+                {"$or": [{"generatedByAI": True}, {"generated_by_ai": True}, {"generationSource": "approved_prd"}, {"generation_source": "approved_prd"}]},
+            ],
         })
 
     db["prds"].update_one(
@@ -348,6 +355,7 @@ def _generate_roadmap_from_approved_prd(prd, uid, db):
                 "prdVersion": prd.get("version", "1.0"),
                 "generatedByAI": True,
                 "generationSource": "approved_prd",
+                "generation_source": "approved_prd",
                 "createdAt": now_iso(),
             }
             db["roadmap"].insert_one(item)
@@ -380,7 +388,11 @@ def _generate_roadmap_from_approved_prd(prd, uid, db):
     except Exception as exc:
         # Roll back partial generated milestones so a retry is clean.
         db["roadmap"].delete_many({
-            "userId": uid, "prdId": prd_id, "generatedByAI": True,
+            "userId": uid,
+            "$and": [
+                {"$or": [{"prdId": prd_id}, {"prd_id": prd_id}, {"prd_id_ref": prd_id}]},
+                {"$or": [{"generatedByAI": True}, {"generated_by_ai": True}, {"generationSource": "approved_prd"}, {"generation_source": "approved_prd"}]},
+            ],
         })
         generation = {"status": "failed", "failedAt": now_iso(), "error": str(exc)[:500]}
         db["prds"].update_one(
@@ -528,7 +540,11 @@ def generate_roadmap_for_prd(prd_id: str, request: Request, force: bool = False)
     if force:
         # Explicit regeneration replaces the old PRD roadmap records.
         db["roadmap"].delete_many({
-            "userId": uid, "prdId": prd_id, "generatedByAI": True,
+            "userId": uid,
+            "$and": [
+                {"$or": [{"prdId": prd_id}, {"prd_id": prd_id}, {"prd_id_ref": prd_id}]},
+                {"$or": [{"generatedByAI": True}, {"generated_by_ai": True}, {"generationSource": "approved_prd"}, {"generation_source": "approved_prd"}]},
+            ],
         })
         db["prds"].update_one(
             {"id": prd_id, "userId": uid},

@@ -451,6 +451,22 @@ function parseEditedPrdValue(editedValue, originalValue) {
 }
 
 
+function resolveProductName(feature, raw) {
+  const productsSource = raw?.products?.items || raw?.products?.data || raw?.products;
+  const products = Array.isArray(productsSource) ? productsSource : [];
+  const productId = feature?.productId || feature?.product_id;
+  const linkedProduct = products.find((product) =>
+    String(product.id || product._id || product.productId || product.product_id || '') === String(productId || '')
+  );
+  return (
+    feature?.productName || feature?.product_name || feature?.product?.name ||
+    linkedProduct?.name || linkedProduct?.productName || linkedProduct?.product_name ||
+    raw?.product?.name || raw?.productName || raw?.product_name ||
+    raw?.workspace?.productName || raw?.workspace?.product_name || raw?.workspace?.name ||
+    'Stratov'
+  );
+}
+
 export default function PRDViewer() {
 
   const { raw, loading, error, refresh } = useAppData();
@@ -476,7 +492,8 @@ export default function PRDViewer() {
   }, [refresh]);
 
 
-  const allPrds = Array.isArray(raw?.prds) ? raw.prds : [];
+  const prdSource = raw?.prds?.items || raw?.prds?.data || raw?.prds;
+  const allPrds = Array.isArray(prdSource) ? prdSource : [];
 
   const features = Array.isArray(raw?.features) ? raw.features : [];
 
@@ -494,7 +511,8 @@ export default function PRDViewer() {
 
       const feature = features.find((item) => item.id === prd.featureId);
 
-      const title = (prd.title || '').toLowerCase();
+      const displayTitle = `PRD: ${resolveProductName(feature, raw)}`;
+      const title = (displayTitle || prd.title || '').toLowerCase();
 
       const featureName = (feature?.name || '').toLowerCase();
 
@@ -503,7 +521,7 @@ export default function PRDViewer() {
 
     });
 
-  }, [allPrds, features, search]);
+  }, [allPrds, features, search, raw]);
 
 
   const selected =
@@ -797,16 +815,24 @@ export default function PRDViewer() {
           }
 
 
-          #prd-print-root button,
-
-          #prd-print-root select,
-
-          #prd-print-root textarea,
-
-          #prd-print-root .print\\:hidden {
-
+          /* Hide the AI roadmap status banner in browser print / Save as PDF.
+             Keep it visible in the normal PRD viewer. */
+          #prd-print-root .roadmap-generation-banner,
+          .roadmap-generation-banner {
             display: none !important;
+            visibility: hidden !important;
+            max-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            border: 0 !important;
+          }
 
+          #prd-print-root button,
+          #prd-print-root select,
+          #prd-print-root textarea,
+          #prd-print-root .print\\:hidden {
+            display: none !important;
+            visibility: hidden !important;
           }
 
 
@@ -1008,7 +1034,7 @@ export default function PRDViewer() {
 
                         <p className="truncate text-sm font-medium">
 
-                          {prd.title || 'Untitled PRD'}
+                          {`PRD: ${resolveProductName(feature, raw)}`}
 
                         </p>
 
@@ -1090,6 +1116,7 @@ export default function PRDViewer() {
             prd={selected}
 
             feature={featureFor(selected.featureId)}
+            displayTitle={`PRD: ${resolveProductName(featureFor(selected.featureId), raw)}`}
 
             feedback={feedback}
 
@@ -1128,6 +1155,7 @@ export default function PRDViewer() {
         <CreatePrdModal
 
           features={unlinkedFeatures}
+          productName={resolveProductName(unlinkedFeatures[0], raw)}
 
           feedback={feedback}
 
@@ -1259,6 +1287,8 @@ function PRDDocument({
 
   feature,
 
+  displayTitle,
+
   feedback,
 
   onSave,
@@ -1275,6 +1305,12 @@ function PRDDocument({
   const [status, setStatus] = useState(prd.status || 'Draft');
 
   const [saving, setSaving] = useState(false);
+
+  const [roadmapBannerDismissed, setRoadmapBannerDismissed] = useState(false);
+
+  useEffect(() => {
+    setRoadmapBannerDismissed(false);
+  }, [prd.id]);
 
 
   const content = prd.content
@@ -1296,7 +1332,8 @@ function PRDDocument({
       });
 
 
-  const exportName = (prd.title || 'product-requirements')
+  const documentTitle = displayTitle || prd.title || 'Product Requirements';
+  const exportName = (documentTitle || 'product-requirements')
 
     .replace(/[^a-z0-9]+/gi, '-')
 
@@ -1441,19 +1478,30 @@ function PRDDocument({
 
     <div id="prd-print-root" className="card overflow-hidden print:shadow-none">
 
-      {status === 'Approved' && roadmapGeneration && (
-        <div className={`mx-5 mt-4 rounded-xl border p-3 text-sm ${roadmapGeneration.status === 'completed' ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300' : roadmapGeneration.status === 'failed' ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300' : 'border-violet-200 bg-violet-50 text-violet-800 dark:border-violet-900 dark:bg-violet-950/30 dark:text-violet-300'}`}>
+      {status === 'Approved' && roadmapGeneration && !roadmapBannerDismissed && (
+        <div className={`roadmap-generation-banner mx-5 mt-4 rounded-xl border p-3 text-sm ${roadmapGeneration.status === 'completed' ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300' : roadmapGeneration.status === 'failed' ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300' : 'border-violet-200 bg-violet-50 text-violet-800 dark:border-violet-900 dark:bg-violet-950/30 dark:text-violet-300'}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <strong>AI Roadmap: {roadmapGeneration.status || 'pending'}</strong>
               {roadmapGeneration.status === 'completed' && <p className="mt-1">{roadmapGeneration.created || 0} milestone(s) generated from this approved PRD.</p>}
               {roadmapGeneration.status === 'failed' && <p className="mt-1">Generation failed. Your PRD remains approved. {roadmapGeneration.error || ''}</p>}
             </div>
-            {roadmapGeneration.status === 'failed' && (
-              <button type="button" onClick={retryRoadmapGeneration} disabled={saving} className="rounded-lg border border-current px-3 py-1.5 text-xs font-semibold disabled:opacity-50">
-                {saving ? 'Retrying…' : 'Retry Roadmap Generation'}
+            <div className="flex shrink-0 items-center gap-2">
+              {roadmapGeneration.status === 'failed' && (
+                <button type="button" onClick={retryRoadmapGeneration} disabled={saving} className="rounded-lg border border-current px-3 py-1.5 text-xs font-semibold disabled:opacity-50">
+                  {saving ? 'Retrying…' : 'Retry Roadmap Generation'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setRoadmapBannerDismissed(true)}
+                aria-label="Dismiss roadmap notification"
+                title="Dismiss notification"
+                className="rounded-md p-1.5 opacity-70 transition hover:bg-black/5 hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-current dark:hover:bg-white/10"
+              >
+                <X size={18} aria-hidden="true" />
               </button>
-            )}
+            </div>
           </div>
         </div>
       )}
@@ -1462,7 +1510,7 @@ function PRDDocument({
 
         <div className="min-w-0">
 
-          <h2 className="truncate text-lg font-semibold">{prd.title}</h2>
+          <h2 className="truncate text-lg font-semibold">{documentTitle}</h2>
 
           <p className="text-xs text-navy-500">
 
@@ -1571,7 +1619,7 @@ function PRDDocument({
 
               download(
 
-                contentToMarkdown(prd.title, content),
+                contentToMarkdown(documentTitle, content),
 
                 'md',
 
@@ -1596,7 +1644,7 @@ function PRDDocument({
 
             onClick={() =>
 
-              download(contentToText(prd.title, content), 'txt', 'text/plain')
+              download(contentToText(documentTitle, content), 'txt', 'text/plain')
 
             }
 
@@ -1641,7 +1689,7 @@ function PRDDocument({
 
       <article className="prose-doc mx-auto max-w-3xl space-y-8 p-6 sm:p-10">
 
-        <h1 className="text-2xl font-semibold">{prd.title}</h1>
+        <h1 className="text-2xl font-semibold">{documentTitle}</h1>
 
 
         {sectionKeys.map((key) => {
@@ -1727,6 +1775,7 @@ function PRDDocument({
 function CreatePrdModal({
 
   features,
+  productName,
 
   feedback,
 
@@ -1787,7 +1836,8 @@ function CreatePrdModal({
 
       const response = await apiClient.prds.create({
 
-        title: `PRD: ${feature.name}`,
+        title: `PRD: ${productName || feature.productName || feature.product_name || 'Stratov'}`,
+        productName: productName || feature.productName || feature.product_name || 'Stratov',
 
         featureId: feature.id,
 

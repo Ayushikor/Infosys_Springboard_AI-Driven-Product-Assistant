@@ -26,12 +26,18 @@ export default function Prioritization() {
   // AI recommendations from the most recent Complete Product Analysis.
   // These are intentionally displayed separately from the manual RICE feature collection.
   const latestRun = analysis?.latest || {};
-  const completeResult = latestRun.complete_analysis || latestRun;
-  const aiPrioritization = completeResult.prioritization || latestRun.prioritization || {};
-  const aiPrioritizationResult = aiPrioritization.result || aiPrioritization;
+  const completeResult =
+    latestRun.complete_analysis || latestRun.data?.complete_analysis ||
+    latestRun.result?.complete_analysis || latestRun.data || latestRun.result || latestRun;
+  const aiPrioritization =
+    completeResult.prioritization || completeResult.analysis?.prioritization ||
+    latestRun.prioritization || {};
+  const aiPrioritizationResult = aiPrioritization.result || aiPrioritization.data || aiPrioritization;
   const aiFeatures = Array.isArray(aiPrioritizationResult.prioritized_features)
     ? aiPrioritizationResult.prioritized_features
-    : [];
+    : Array.isArray(aiPrioritizationResult.features)
+      ? aiPrioritizationResult.features
+      : [];
   const aiSummary = aiPrioritizationResult.summary || {};
 
   const rows = useMemo(() => {
@@ -140,7 +146,7 @@ export default function Prioritization() {
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-navy-700">
                 {rows.map((f) => (
-                  <tr key={f.id} className={`transition hover:bg-slate-50 dark:hover:bg-navy-700/50 ${f.priority === 'High' ? 'bg-rose-50/40 dark:bg-rose-500/5' : ''}`}>
+                  <tr key={f.id} className={`transition hover:bg-slate-50 dark:hover:bg-navy-700/50 ${f.priority === 'High' ? 'bg-slate-50 dark:bg-navy-800/50' : ''}`}>
                     <td className="max-w-[220px] px-4 py-3">
                       <p className="truncate font-medium">{f.name}</p>
                       {f.description && <p className="truncate text-xs text-navy-500">{f.description}</p>}
@@ -157,10 +163,36 @@ export default function Prioritization() {
                         {STATUSES.map((s) => <option key={s}>{s}</option>)}
                       </select>
                     </td>
-                    <td className={`sticky right-0 z-10 px-4 py-3 shadow-[-8px_0_12px_-8px_rgba(0,0,0,0.2)] ${f.priority === 'High' ? 'bg-rose-50 dark:bg-navy-800' : 'bg-white dark:bg-navy-800'}`}>
-                      <div className="flex gap-1">
-                        <button className="btn-ghost p-1.5" onClick={() => setModal({ mode: 'edit', feature: f })} aria-label={`Edit ${f.name}`}><Pencil size={15} /></button>
-                        <button className="btn-ghost p-1.5 hover:text-rose-600" onClick={() => setConfirmDel(f)} aria-label={`Delete ${f.name}`}><Trash2 size={15} /></button>
+                    <td className={`sticky right-0 z-10 px-4 py-3 shadow-[-8px_0_12px_-8px_rgba(0,0,0,0.2)] ${f.priority === 'High' ? 'bg-slate-50 dark:bg-navy-800' : 'bg-white dark:bg-navy-800'}`}>
+                      <div className="flex min-w-[88px] items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setModal({ mode: 'edit', feature: f })}
+                          aria-label={`Edit ${f.name}`}
+                          title="Edit feature"
+                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 opacity-100 shadow-sm transition-colors hover:border-indigo-400 hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-navy-600 dark:bg-navy-900 dark:text-slate-100 dark:hover:border-indigo-400 dark:hover:bg-navy-700 dark:hover:text-white"
+                        >
+                          <Pencil
+                            size={17}
+                            strokeWidth={2.25}
+                            aria-hidden="true"
+                            className="block shrink-0"
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDel(f)}
+                          aria-label={`Delete ${f.name}`}
+                          title="Delete feature"
+                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-rose-200 bg-white text-rose-600 opacity-100 shadow-sm transition-colors hover:border-rose-400 hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:border-rose-900 dark:bg-navy-900 dark:text-rose-400 dark:hover:bg-rose-950 dark:hover:text-rose-300"
+                        >
+                          <Trash2
+                            size={17}
+                            strokeWidth={2.25}
+                            aria-hidden="true"
+                            className="block shrink-0"
+                          />
+                        </button>
                       </div>
                     </td>
                   </tr>

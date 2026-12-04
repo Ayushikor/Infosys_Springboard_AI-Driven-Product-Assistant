@@ -331,7 +331,6 @@ export default function Dashboard() {
 
 
   const [selectedDatasetKey, setSelectedDatasetKey] = useState("");
-  const [batchProgress, setBatchProgress] = useState(null);
 
   // -------------------------------------------------------
   // DATASET STATE
@@ -344,13 +343,9 @@ export default function Dashboard() {
       ? `legacy:${dataset.dataset_name}`
       : `import:${dataset.import_id}`;
 
-  const ALL_DATASETS_KEY = "__ALL_DATASETS__";
-
   const selectedDataset = uploadedDatasets.find(
     (dataset) => getDatasetKey(dataset) === selectedDatasetKey
   );
-
-  const analyzeAllSelected = selectedDatasetKey === ALL_DATASETS_KEY;
 
   // -------------------------------------------------------
 
@@ -372,6 +367,10 @@ export default function Dashboard() {
 
 
   // -------------------------------------------------------
+
+  // LIVE MODEL ACTIVITY: events are emitted by the actual model router.
+  const modelEvents = analysis.modelEvents || [];
+  const activeModel = analysis.activeModel;
 
   // COMPLETE PRODUCT ANALYSIS RESULTS
 
@@ -477,38 +476,6 @@ export default function Dashboard() {
   const handleRunAnalysis = async () => {
     setAnalysisMessage("");
 
-    if (analyzeAllSelected) {
-      if (!uploadedDatasets.length) {
-        setAnalysisMessage("No datasets are available to analyse.");
-        return;
-      }
-      const confirmed = window.confirm(
-        `Run the four-agent AI analysis on ALL ${uploadedDatasets.length.toLocaleString()} datasets?\n\nDatasets will be processed sequentially. This may take a very long time. Failed datasets will be recorded and processing will continue.`
-      );
-      if (!confirmed) return;
-
-      const failures = [];
-      let succeeded = 0;
-      setBatchProgress({ type: "standard", total: uploadedDatasets.length, current: 0, succeeded: 0, failed: 0, currentName: "Starting…" });
-
-      for (let index = 0; index < uploadedDatasets.length; index += 1) {
-        const dataset = uploadedDatasets[index];
-        const name = dataset.fileName || dataset.dataset_name || `Dataset ${index + 1}`;
-        setBatchProgress({ type: "standard", total: uploadedDatasets.length, current: index + 1, succeeded, failed: failures.length, currentName: name });
-        try {
-          const response = await runAnalysis(null, dataset);
-          if (response?.success) succeeded += 1;
-          else failures.push({ name, message: response?.message || "Analysis failed" });
-        } catch (error) {
-          failures.push({ name, message: error?.message || "Analysis failed" });
-        }
-      }
-
-      setBatchProgress({ type: "standard", total: uploadedDatasets.length, current: uploadedDatasets.length, succeeded, failed: failures.length, currentName: "Finished", done: true, failures });
-      setAnalysisMessage(`Batch analysis finished: ${succeeded.toLocaleString()} succeeded, ${failures.length.toLocaleString()} failed out of ${uploadedDatasets.length.toLocaleString()} datasets.`);
-      return;
-    }
-
     if (!selectedDataset) {
       setAnalysisMessage("Please select a dataset first.");
       return;
@@ -531,38 +498,6 @@ export default function Dashboard() {
 
   const handleRunCompleteAnalysis = async () => {
     setCompleteAnalysisMessage("");
-
-    if (analyzeAllSelected) {
-      if (!uploadedDatasets.length) {
-        setCompleteAnalysisMessage("No datasets are available to analyse.");
-        return;
-      }
-      const confirmed = window.confirm(
-        `Run COMPLETE PRODUCT ANALYSIS on ALL ${uploadedDatasets.length.toLocaleString()} datasets?\n\nThis pipeline includes AI analysis, prioritization, strategy/roadmap generation, and can consume significant time and AI resources. Datasets will run sequentially. Continue?`
-      );
-      if (!confirmed) return;
-
-      const failures = [];
-      let succeeded = 0;
-      setBatchProgress({ type: "complete", total: uploadedDatasets.length, current: 0, succeeded: 0, failed: 0, currentName: "Starting…" });
-
-      for (let index = 0; index < uploadedDatasets.length; index += 1) {
-        const dataset = uploadedDatasets[index];
-        const name = dataset.fileName || dataset.dataset_name || `Dataset ${index + 1}`;
-        setBatchProgress({ type: "complete", total: uploadedDatasets.length, current: index + 1, succeeded, failed: failures.length, currentName: name });
-        try {
-          const response = await runCompleteAnalysis(null, dataset);
-          if (response?.success) succeeded += 1;
-          else failures.push({ name, message: response?.message || "Complete analysis failed" });
-        } catch (error) {
-          failures.push({ name, message: error?.message || "Complete analysis failed" });
-        }
-      }
-
-      setBatchProgress({ type: "complete", total: uploadedDatasets.length, current: uploadedDatasets.length, succeeded, failed: failures.length, currentName: "Finished", done: true, failures });
-      setCompleteAnalysisMessage(`Complete batch analysis finished: ${succeeded.toLocaleString()} succeeded, ${failures.length.toLocaleString()} failed out of ${uploadedDatasets.length.toLocaleString()} datasets.`);
-      return;
-    }
 
     if (!selectedDataset) {
       setCompleteAnalysisMessage("Please select a dataset first.");
@@ -1088,10 +1023,9 @@ export default function Dashboard() {
 
 
                 <option value="">
+
                   Select a dataset
-                </option>
-                <option value={ALL_DATASETS_KEY}>
-                  Analyze ALL datasets ({uploadedDatasets.length.toLocaleString()})
+
                 </option>
 
 
@@ -1196,8 +1130,7 @@ export default function Dashboard() {
 
                 analysis.datasetsLoading ||
 
-                (!selectedDataset && !analyzeAllSelected) ||
-                (batchProgress && !batchProgress.done)
+                !selectedDataset
 
               }
 
@@ -1228,8 +1161,7 @@ export default function Dashboard() {
                 analysis.running ||
                 analysis.loading ||
                 analysis.datasetsLoading ||
-                (!selectedDataset && !analyzeAllSelected) ||
-                (batchProgress && !batchProgress.done)
+                !selectedDataset
               }
             >
 
@@ -1242,37 +1174,6 @@ export default function Dashboard() {
 
               
           {/* ------------------------------------------- */}
-
-          {analyzeAllSelected && !analysis.datasetsLoading && (
-            <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
-              <strong>Batch mode selected:</strong> {uploadedDatasets.length.toLocaleString()} datasets will be processed one at a time. Batch runs may take a long time; complete product analysis is especially resource-intensive.
-            </div>
-          )}
-
-          {batchProgress && (
-            <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 p-4 dark:border-indigo-900 dark:bg-navy-800">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-semibold">
-                  {batchProgress.done ? "Batch completed" : `Batch progress · ${batchProgress.current.toLocaleString()} / ${batchProgress.total.toLocaleString()}`}
-                </p>
-                <p className="text-xs text-navy-500">{batchProgress.succeeded.toLocaleString()} succeeded · {batchProgress.failed.toLocaleString()} failed</p>
-              </div>
-              <div className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-navy-900">
-                <div className="h-full rounded-full bg-indigo-500 transition-all" style={{ width: `${batchProgress.total ? (batchProgress.current / batchProgress.total) * 100 : 0}%` }} />
-              </div>
-              <p className="mt-2 truncate text-xs text-navy-500">{batchProgress.done ? "Finished processing all datasets." : `Currently processing: ${batchProgress.currentName}`}</p>
-              {batchProgress.done && batchProgress.failures?.length > 0 && (
-                <details className="mt-2 text-xs">
-                  <summary className="cursor-pointer font-medium">View failed datasets ({batchProgress.failures.length})</summary>
-                  <ul className="mt-2 max-h-40 list-disc space-y-1 overflow-y-auto pl-5">
-                    {batchProgress.failures.slice(0, 50).map((failure, index) => <li key={`${failure.name}-${index}`}><strong>{failure.name}:</strong> {failure.message}</li>)}
-                    {batchProgress.failures.length > 50 && <li>Showing first 50 failures.</li>}
-                  </ul>
-                </details>
-              )}
-              {batchProgress.done && <button type="button" className="mt-2 text-xs underline" onClick={() => setBatchProgress(null)}>Dismiss progress</button>}
-            </div>
-          )}
 
           {/* DATASET STATUS */}
 
@@ -1435,7 +1336,35 @@ export default function Dashboard() {
         )}
 
 
-                {completeAnalysisMessage && (
+                {(analysis.running || modelEvents.length > 0) && (
+      <section className="card mt-4 p-5" aria-live="polite">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold">Live AI model activity</p>
+            <p className="mt-1 text-xs text-navy-500">Actual provider attempts and failover events</p>
+          </div>
+          {activeModel ? (
+            <span className="rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-600">
+              Using {activeModel.provider}: {activeModel.model}
+            </span>
+          ) : <span className="text-xs text-navy-500">Waiting for model event…</span>}
+        </div>
+        <div className="mt-4 space-y-2">
+          {modelEvents.slice(-8).map((event, index) => (
+            <div key={`${event.timestamp}-${index}`} className="rounded-lg border border-slate-200/60 px-3 py-2 text-xs dark:border-slate-700">
+              {event.event === "model_attempt_started" && <p><strong>{event.agent}</strong> started {event.provider} / {event.model}</p>}
+              {event.event === "model_attempt_succeeded" && <p><strong>{event.agent}</strong> completed with {event.provider} / {event.model}</p>}
+              {event.event === "model_attempt_failed" && <p className="text-rose-500"><strong>{event.agent}</strong>: {event.model} failed. {event.reason}</p>}
+              {event.event === "model_switched" && <p className="text-amber-600"><strong>{event.agent}</strong> switching {event.from_provider}/{event.from_model} → {event.to_provider}/{event.to_model}. Reason: {event.reason}</p>}
+              {event.event === "analysis_completed" && <p className="text-emerald-600">Analysis finished: {event.status}</p>}
+              {event.event === "analysis_failed" && <p className="text-rose-500">Analysis failed: {event.reason}</p>}
+            </div>
+          ))}
+        </div>
+      </section>
+    )}
+
+    {completeAnalysisMessage && (
 
           <p
 
@@ -1664,7 +1593,7 @@ export default function Dashboard() {
 
 
 
-                  <p className="text-xs text-navy-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
 
                     {metric.label}
 
@@ -1824,7 +1753,7 @@ export default function Dashboard() {
 
 
 
-                <p className="text-xs text-navy-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
 
                   Total provider-reported tokens
 
@@ -1949,7 +1878,7 @@ export default function Dashboard() {
 
                   key={run.run_id}
 
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 dark:bg-navy-800 p-3 text-sm"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl !border !border-slate-200 !bg-white p-3 text-sm shadow-sm dark:!border-slate-700 dark:!bg-slate-800"
 
                 >
 
@@ -1967,7 +1896,7 @@ export default function Dashboard() {
 
 
 
-                    <p className="text-xs text-navy-500">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
 
 
 
@@ -3043,7 +2972,7 @@ export default function Dashboard() {
 
 
 
-                    <p className="text-xs text-navy-500">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
 
                       {timeAgo(item.at)}
 

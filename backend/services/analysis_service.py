@@ -1,5 +1,6 @@
 """Streaming analysis execution and MongoDB persistence service."""
 
+import hashlib
 import logging
 from datetime import datetime, timezone
 from math import ceil
@@ -67,29 +68,30 @@ def _build_feedback_query(
     import_id: str | None = None,
     dataset_name: str | None = None,
 ) -> dict:
-    """Build an ownership-scoped query for a selected or workspace dataset."""
+    """Build a strict user-, workspace-, and dataset-scoped query."""
+
+    if not isinstance(workspace_id, str) or not workspace_id.strip():
+        raise AnalysisServiceError(
+            "A valid workspace must be selected before analysis.",
+            400,
+        )
+
+    query = {
+        "userId": user_id,
+        "workspaceId": workspace_id.strip(),
+    }
+
     if import_id:
-        return {"userId": user_id, "import_id": import_id}
+        query["import_id"] = import_id
+    elif dataset_name:
+        query["dataset"] = dataset_name
+        query["$or"] = [
+            {"import_id": {"$exists": False}},
+            {"import_id": None},
+            {"import_id": ""},
+        ]
 
-    if dataset_name:
-        return {
-            "userId": user_id,
-            "dataset": dataset_name,
-            "$or": [
-                {"import_id": {"$exists": False}},
-                {"import_id": None},
-                {"import_id": ""},
-            ],
-        }
-
-    workspace_scope = [
-        {"workspaceId": {"$exists": False}},
-        {"workspaceId": None},
-    ]
-    if workspace_id:
-        workspace_scope.insert(0, {"workspaceId": workspace_id})
-
-    return {"userId": user_id, "$or": workspace_scope}
+    return query
 
 
 def _validate_feedback_count(total: int) -> None:
@@ -151,40 +153,66 @@ def _iter_document_batches(
         yield batch_index, batch
 
 
-def _normalize_timestamp(value, feedback_id: str) -> str:
-    """Convert MongoDB timestamps into timezone-aware ISO strings."""
+def _normalize_timestamp(document: dict, feedback_id: str) -> str:
+    """Resolve common CSV/Mongo timestamp fields and return UTC ISO text.
 
-    if isinstance(value, datetime):
-        timestamp = value
+    Imported CSVs commonly contain a date-only ``date`` field. Older
+    imports may have ``importedAt`` but no ``createdAt``. Both are valid
+    fallbacks; naive values are interpreted as UTC.
+    """
 
-        # PyMongo can return BSON dates as naive UTC datetimes.
-        if timestamp.tzinfo is None:
-            timestamp = timestamp.replace(tzinfo=timezone.utc)
+    candidates = (
+        document.get("createdAt"),
+        document.get("created_at"),
+        document.get("timestamp"),
+        document.get("date"),
+        document.get("importedAt"),
+        document.get("imported_at"),
+    )
 
-        return timestamp.isoformat()
+    for value in candidates:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            continue
 
-    if isinstance(value, str):
         try:
-            timestamp = datetime.fromisoformat(
-                value.replace("Z", "+00:00")
-            )
+            if isinstance(value, datetime):
+                timestamp = value
+            elif isinstance(value, str):
+                cleaned = value.strip()
+                # Support common CSV date formats in addition to ISO-8601.
+                try:
+                    timestamp = datetime.fromisoformat(
+                        cleaned.replace("Z", "+00:00")
+                    )
+                except ValueError:
+                    timestamp = None
+                    for fmt in (
+                        "%Y-%m-%d",
+                        "%Y/%m/%d",
+                        "%d-%m-%Y",
+                        "%m/%d/%Y",
+                        "%Y-%m-%d %H:%M:%S",
+                    ):
+                        try:
+                            timestamp = datetime.strptime(cleaned, fmt)
+                            break
+                        except ValueError:
+                            continue
+                    if timestamp is None:
+                        continue
+            else:
+                continue
 
-            if (
-                timestamp.tzinfo is None
-                or timestamp.utcoffset() is None
-            ):
-                raise ValueError("Timezone information is missing.")
+            if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+                timestamp = timestamp.replace(tzinfo=timezone.utc)
 
-            return timestamp.isoformat()
-
-        except (ValueError, TypeError):
-            raise ValueError(
-                f"Feedback record {feedback_id} has an invalid "
-                "createdAt timestamp."
-            ) from None
+            return timestamp.astimezone(timezone.utc).isoformat()
+        except (ValueError, TypeError, OverflowError):
+            continue
 
     raise ValueError(
-        f"Feedback record {feedback_id} is missing a valid createdAt."
+        f"Feedback record {feedback_id} has no usable createdAt, date, "
+        "timestamp, or importedAt value."
     )
 
 
@@ -192,14 +220,17 @@ def _normalize_feedback_document(document: dict) -> dict:
     """Convert a MongoDB feedback document into the AI input format."""
 
     feedback_id = str(document.get("id") or "").strip()
-
     if not feedback_id:
-        raise ValueError(
-            "A MongoDB feedback record is missing its id."
-        )
+        raise ValueError("A MongoDB feedback record is missing its id.")
 
     title = str(document.get("title") or "").strip()
-    message = str(document.get("message") or "").strip()
+    message = str(
+        document.get("message")
+        or document.get("raw_text")
+        or document.get("feedback")
+        or document.get("text")
+        or ""
+    ).strip()
     raw_text = message or title
 
     if not raw_text:
@@ -207,19 +238,18 @@ def _normalize_feedback_document(document: dict) -> dict:
             f"Feedback record {feedback_id} has no usable text."
         )
 
-    timestamp = _normalize_timestamp(
-        document.get("createdAt"),
-        feedback_id,
-    )
+    timestamp = _normalize_timestamp(document, feedback_id)
 
     return {
         "feedback_id": feedback_id,
         "id": feedback_id,
-        "title": title,
+        "title": title or raw_text[:100],
         "message": message or title,
         "raw_text": raw_text,
         "source_channel": str(
-            document.get("source") or "unknown"
+            document.get("source")
+            or document.get("source_channel")
+            or "unknown"
         ).strip() or "unknown",
         "timestamp": timestamp,
         "dataset": str(
@@ -501,8 +531,17 @@ def run_and_save_analysis(
         "id": 1,
         "title": 1,
         "message": 1,
+        "raw_text": 1,
+        "feedback": 1,
+        "text": 1,
         "source": 1,
+        "source_channel": 1,
         "createdAt": 1,
+        "created_at": 1,
+        "timestamp": 1,
+        "date": 1,
+        "importedAt": 1,
+        "imported_at": 1,
         "dataset": 1,
         "import_id": 1,
     }
@@ -909,8 +948,17 @@ def run_and_save_complete_analysis(
         "id": 1,
         "title": 1,
         "message": 1,
+        "raw_text": 1,
+        "feedback": 1,
+        "text": 1,
         "source": 1,
+        "source_channel": 1,
         "createdAt": 1,
+        "created_at": 1,
+        "timestamp": 1,
+        "date": 1,
+        "importedAt": 1,
+        "imported_at": 1,
         "dataset": 1,
     }
 
@@ -991,6 +1039,9 @@ def run_and_save_complete_analysis(
         "business_goals": business_goals or [],
         "available_resources": available_resources,
         "prioritization_strategy": prioritization_strategy,
+        # Reuse the MongoDB run ID in the AI module so model activity
+        # events can be correlated with this exact analysis run.
+        "run_id": run_id,
     }
 
     timeout = httpx.Timeout(
@@ -1013,6 +1064,15 @@ def run_and_save_complete_analysis(
 
         if not isinstance(result.get("analysis"), dict):
             raise ValueError("AI response is missing feedback analysis.")
+
+        logger.info(
+            "Complete analysis %s returned from AI module: status=%s, "
+            "stage_status=%s, executive_summary_present=%s",
+            run_id,
+            result.get("status"),
+            result.get("stage_status", {}),
+            bool(result.get("executive_summary")),
+        )
 
     except httpx.TimeoutException as exc:
         _mark_failed(db["analysis_runs"], run_id, "AI analysis timed out.")
@@ -1040,6 +1100,240 @@ def run_and_save_complete_analysis(
     analysis = result["analysis"]
     batch_summary = analysis.get("batch_summary", {})
 
+    # Persist AI-ranked feature candidates into the same `features` collection
+    # used by Feature Prioritization. Stable feature_id + user/workspace makes
+    # this idempotent across reruns and preserves manually edited fields.
+    def _persist_prioritized_features():
+        """Persist AI-ranked features without colliding across workspaces."""
+        prioritization = result.get("prioritization") or {}
+        if isinstance(prioritization, dict):
+            prioritization = prioritization.get("result") or prioritization
+
+        ranked = (
+            prioritization.get("prioritized_features", [])
+            if isinstance(prioritization, dict)
+            else []
+        )
+        clusters = (analysis.get("results") or {}).get("feature_clusters", {})
+        clusters = clusters.get("clusters", []) if isinstance(clusters, dict) else []
+        cluster_by_id = {
+            str(item.get("feature_id")): item
+            for item in clusters
+            if isinstance(item, dict) and item.get("feature_id")
+        }
+
+        feature_collection = db["features"]
+
+        for rank, feature in enumerate(ranked, start=1):
+            if not isinstance(feature, dict):
+                continue
+
+            feature_id = str(
+                feature.get("feature_id") or feature.get("id") or ""
+            ).strip()
+            name = str(
+                feature.get("feature_name") or feature.get("name") or feature_id
+            ).strip()
+
+            if not feature_id or not name:
+                continue
+
+            source = cluster_by_id.get(feature_id, {})
+            score = feature.get("score") if isinstance(feature.get("score"), dict) else {}
+
+            try:
+                mention_count = max(1, int(source.get("mention_count", 1) or 1))
+            except (TypeError, ValueError):
+                mention_count = 1
+
+            now = now_iso()
+            existing = feature_collection.find_one(
+                {
+                    "userId": user_id,
+                    "workspaceId": workspace_id,
+                    "$or": [
+                        {"featureId": feature_id},
+                        {"id": feature_id},
+                    ],
+                },
+                {"_id": 1},
+            )
+
+            # features_user_id_unique indexes (userId, id). Keep the AI's
+            # original feature_id in featureId, but make the Mongo id unique
+            # within the workspace.
+            workspace_hash = hashlib.sha256(
+                f"{workspace_id}:{feature_id}".encode("utf-8")
+            ).hexdigest()[:16].upper()
+            persisted_id = f"AI-{workspace_hash}"
+
+            update = {
+                "$set": {
+                    "name": name,
+                    "description": feature.get("description") or source.get("description") or "",
+                    "theme": feature.get("category") or source.get("category") or "AI Generated",
+                    "priority": feature.get("priority") or "Medium",
+                    "aiRank": feature.get("rank") or rank,
+                    "aiScore": score.get("weighted_score", feature.get("weighted_score")),
+                    "aiRationale": feature.get("rationale") or feature.get("business_justification") or "",
+                    "featureId": feature_id,
+                    "workspaceId": workspace_id,
+                    "lastAnalyzedRunId": run_id,
+                    "updatedAt": now,
+                },
+                "$setOnInsert": {
+                    "id": persisted_id,
+                    "userId": user_id,
+                    "reach": mention_count,
+                    "impact": 1,
+                    "confidence": 0.8,
+                    "effort": 1,
+                    "status": "Backlog",
+                    "createdAt": now,
+                },
+            }
+
+            if existing:
+                feature_collection.update_one(
+                    {"_id": existing["_id"]},
+                    update,
+                )
+            else:
+                feature_collection.update_one(
+                    {
+                        "userId": user_id,
+                        "workspaceId": workspace_id,
+                        "id": persisted_id,
+                    },
+                    update,
+                    upsert=True,
+                )
+
+    def _persist_ai_roadmap():
+        """Persist generated roadmap milestones for the active workspace."""
+        roadmap_data = result.get("roadmap") or {}
+        if isinstance(roadmap_data, dict):
+            roadmap_data = roadmap_data.get("result") or roadmap_data
+
+        if not isinstance(roadmap_data, dict):
+            logger.warning("Complete analysis %s returned no roadmap object.", run_id)
+            return []
+
+        milestones = roadmap_data.get("milestones") or []
+        if not isinstance(milestones, list) or not milestones:
+            logger.warning(
+                "Complete analysis %s returned no roadmap milestones. roadmap_keys=%s",
+                run_id,
+                list(roadmap_data.keys()),
+            )
+            return []
+
+        from datetime import timedelta
+
+        collection = db["roadmap"]
+        now_dt = datetime.now(timezone.utc)
+        now = now_iso()
+        saved = []
+
+        for index, milestone in enumerate(milestones, start=1):
+            if not isinstance(milestone, dict):
+                continue
+
+            milestone_id = str(
+                milestone.get("milestone_id")
+                or milestone.get("id")
+                or f"{run_id}-milestone-{index}"
+            ).strip()
+            name = str(milestone.get("name") or f"Milestone {index}").strip()
+            if not name:
+                continue
+
+            try:
+                start_week = max(1, int(milestone.get("start_week", index) or index))
+            except (TypeError, ValueError):
+                start_week = index
+            try:
+                end_week = max(start_week, int(milestone.get("end_week", start_week) or start_week))
+            except (TypeError, ValueError):
+                end_week = start_week
+
+            start_date = (now_dt + timedelta(days=(start_week - 1) * 7)).date().isoformat()
+            target_date = (now_dt + timedelta(days=end_week * 7)).date().isoformat()
+
+            milestone_hash = hashlib.sha256(
+                f"{workspace_id}:{milestone_id}".encode("utf-8")
+            ).hexdigest()[:16].upper()
+            persisted_id = f"AI-RM-{milestone_hash}"
+
+            document = {
+                "id": persisted_id,
+                "userId": user_id,
+                "workspaceId": workspace_id,
+                "analysisRunId": run_id,
+                "milestoneId": milestone_id,
+                "featureIds": milestone.get("feature_ids") or [],
+                "featureId": (milestone.get("feature_ids") or [""])[0],
+                "name": name,
+                "objective": milestone.get("objective") or "",
+                "description": milestone.get("objective") or milestone.get("rationale") or "",
+                "rationale": milestone.get("rationale") or "",
+                "startWeek": start_week,
+                "endWeek": end_week,
+                "startDate": start_date,
+                "targetDate": target_date,
+                "priority": "High" if index == 1 else ("Medium" if index <= 3 else "Low"),
+                "status": "Planned",
+                "owner": "Unassigned",
+                "theme": roadmap_data.get("roadmap_title") or "AI Generated Roadmap",
+                "tasks": milestone.get("tasks") or [],
+                "deliverables": milestone.get("deliverables") or [],
+                "acceptanceCriteria": milestone.get("acceptance_criteria") or [],
+                "dependencies": milestone.get("dependencies") or [],
+                "successMetrics": milestone.get("success_metrics") or [],
+                "risks": milestone.get("risks") or [],
+                "roadmapTitle": roadmap_data.get("roadmap_title") or "",
+                "overallObjective": roadmap_data.get("overall_objective") or "",
+                "planningHorizon": roadmap_data.get("planning_horizon") or "",
+                "recommendationSummary": roadmap_data.get("recommendation_summary") or "",
+                "unassignedFeatures": roadmap_data.get("unassigned_features") or [],
+                "assumptions": roadmap_data.get("assumptions") or [],
+                "overallRisks": roadmap_data.get("overall_risks") or [],
+                "generationSource": "ai_analysis",
+                "generatedByAI": True,
+                "createdAt": now,
+                "updatedAt": now,
+            }
+
+            collection.update_one(
+                {
+                    "userId": user_id,
+                    "workspaceId": workspace_id,
+                    "id": persisted_id,
+                },
+                {
+                    "$set": {
+                        key: value
+                        for key, value in document.items()
+                        if key not in {"id", "userId", "createdAt"}
+                    },
+                    "$setOnInsert": {
+                        "id": persisted_id,
+                        "userId": user_id,
+                        "createdAt": now,
+                    },
+                },
+                upsert=True,
+            )
+            saved.append(document)
+
+        logger.info(
+            "Persisted %s AI roadmap milestones for analysis %s in workspace %s.",
+            len(saved),
+            run_id,
+            workspace_id,
+        )
+        return saved
+
     saved_fields = {
         "status": result.get("status", "partial_success"),
         "success": bool(result.get("success", False)),
@@ -1063,36 +1357,77 @@ def run_and_save_complete_analysis(
         "updatedAt": now_iso(),
     }
 
+    # Save the analysis run independently from the optional feature sync.
+    # A failure while copying ranked features must not turn a successfully
+    # saved analysis into a failed API response.
+    run_query = {
+        "run_id": run_id,
+        "userId": user_id,
+        "workspaceId": workspace_id,
+    }
+
     try:
-        db["analysis_runs"].update_one(
-            {
-                "run_id": run_id,
-                "userId": user_id,
-            },
+        save_result = db["analysis_runs"].update_one(
+            run_query,
             {"$set": saved_fields},
         )
 
-        saved_document = db["analysis_runs"].find_one({
-            "run_id": run_id,
-            "userId": user_id,
-        })
+        if save_result.matched_count != 1:
+            raise RuntimeError(
+                "The analysis run was not found for this user and workspace "
+                "while saving its results."
+            )
 
+        saved_document = db["analysis_runs"].find_one(run_query)
         if saved_document is None:
-            raise RuntimeError("Saved analysis record could not be retrieved.")
-
-        return mongo_doc_to_dict(saved_document)
+            raise RuntimeError(
+                "The analysis run was updated but could not be retrieved "
+                "for this user and workspace."
+            )
 
     except Exception as exc:
-        logger.exception("Could not persist complete-analysis results.")
+        logger.exception(
+            "Could not persist complete-analysis results for run %s "
+            "(user=%s, workspace=%s).",
+            run_id,
+            user_id,
+            workspace_id,
+        )
         _mark_failed(
             db["analysis_runs"],
             run_id,
-            "Could not save complete-analysis results.",
+            f"Could not save complete-analysis results: {type(exc).__name__}: {exc}",
         )
         raise AnalysisServiceError(
-            "AI analysis completed, but results could not be saved.",
+            f"AI analysis completed, but saving its run failed: "
+            f"{type(exc).__name__}: {exc}",
             503,
         ) from exc
+
+    # Feature synchronization is a secondary side effect. Keep the valid
+    # analysis result even if a feature upsert fails (for example, due to a
+    # pre-existing unique index or a malformed generated feature).
+    try:
+        _persist_prioritized_features()
+    except Exception:
+        logger.exception(
+            "Analysis run %s was saved, but generated feature synchronization "
+            "failed for workspace %s.",
+            run_id,
+            workspace_id,
+        )
+
+    try:
+        _persist_ai_roadmap()
+    except Exception:
+        logger.exception(
+            "Analysis run %s was saved, but AI roadmap milestones could not be "
+            "synchronized for workspace %s.",
+            run_id,
+            workspace_id,
+        )
+
+    return mongo_doc_to_dict(saved_document)
 
 
 def list_analysis_runs(

@@ -1,9 +1,24 @@
-
 import logging
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+    force=True,
+)
+
+logging.getLogger().setLevel(logging.INFO)
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import StreamingResponse
+from app.services.model_activity import set_run_id, reset_run_id, publish, subscribe, unsubscribe, sse
+import asyncio
+import queue
 from pydantic import BaseModel, ConfigDict, Field
+
+# Enable application-level INFO logs
+logging.getLogger().setLevel(logging.INFO)
+logging.getLogger("app").setLevel(logging.INFO)
 
 # Schemas
 from app.schemas.feedback import FeedbackAnalysis, FeedbackRequest
@@ -691,32 +706,53 @@ def complete_product_analysis(
     Supports large feedback datasets through batch processing.
     """
 
+    token = set_run_id(request.run_id) if request.run_id else None
     try:
-        logger.info(
-            "Starting complete product analysis for: %s",
-            request.product_name,
-        )
-
+        if request.run_id:
+            publish("analysis_started", product=request.product_name)
+        logger.info("Starting complete product analysis for: %s", request.product_name)
         result = orchestrate_complete_analysis(request)
-
-        logger.info(
-            "Complete product analysis finished with status: %s",
-            result.status,
-        )
-
+        publish("analysis_completed", status=result.status, token_usage=result.token_usage)
+        logger.info("Complete product analysis finished with status: %s", result.status)
         return result
+    except Exception as exc:
+        publish("analysis_failed", reason=str(exc)[:500])
+        logger.exception("Unexpected error during complete product analysis.")
+        raise HTTPException(status_code=500, detail="An unexpected error occurred during complete product analysis.") from None
+    finally:
+        if token is not None:
+            reset_run_id(token)
 
-    except Exception:
 
-        logger.exception(
-            "Unexpected error during complete product analysis."
-        )
-
-        raise HTTPException(
-            status_code=500,
-            detail=(
-                "An unexpected error occurred during "
-                "complete product analysis."
-            ),
-        ) from None
+@app.get("/analysis/events/{run_id}")
+async def stream_model_activity(run_id: str):
+    """Internal SSE stream. The authenticated backend proxies this endpoint."""
+    q, history, done = subscribe(run_id)
+    async def generate():
+        try:
+            for item in history:
+                yield sse(item)
+            if done:
+                yield sse({"event": "stream_end", "run_id": run_id})
+                return
+            while True:
+                try:
+                    item = await asyncio.to_thread(q.get, True, 15)
+                    yield sse(item)
+                    if item.get("event") in {"analysis_completed", "analysis_failed"}:
+                        yield sse({"event": "stream_end", "run_id": run_id})
+                        break
+                except queue.Empty:
+                    yield ": keep-alive\n\n"
+        finally:
+            unsubscribe(run_id, q)
+    return StreamingResponse(
+        generate(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
 

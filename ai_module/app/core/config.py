@@ -1,3 +1,4 @@
+
 from typing import Optional
 import logging
 
@@ -9,7 +10,15 @@ class Settings(BaseSettings):
     # Gemini configuration
     llm_provider: str = "gemini"
     gemini_api_key: Optional[str] = None
-    gemini_model: str = "gemini-3.6-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
+
+    # Groq configuration
+    groq_api_key: Optional[str] = None
+    groq_model: str = "openai/gpt-oss-20b"
+
+    # Model request limits
+    llm_request_timeout_seconds: int = 30
+    llm_max_model_attempts: int = 3
 
     # MongoDB Atlas configuration
     mongodb_uri: Optional[str] = None
@@ -25,6 +34,6 @@ class Settings(BaseSettings):
 
 settings = Settings()
 
-# Log the model actually loaded from the environment/configuration
 logger = logging.getLogger(__name__)
 logger.info("Gemini model configured: %s", settings.gemini_model)
+logger.info("Groq model configured: %s", settings.groq_model)

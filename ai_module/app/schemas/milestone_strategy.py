@@ -62,7 +62,7 @@ class RoadmapRecommendationResult(BaseModel):
     roadmap_title: str
     overall_objective: str
     planning_horizon: str
-    milestones: list[RoadmapMilestone] = Field(min_length=1)
+    milestones: list[RoadmapMilestone] = Field(min_length=3, max_length=7)
     unassigned_features: list[str] = Field(default_factory=list)
     assumptions: list[str] = Field(default_factory=list)
     overall_risks: list[str] = Field(default_factory=list)
