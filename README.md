@@ -423,3 +423,4 @@ PYTHONPATH=. pytest -q tests/test_trend_analysis_agent.py
 ## Project
 
 **AI-Driven Product Assistant** — Infosys Springboard internship project.
+
